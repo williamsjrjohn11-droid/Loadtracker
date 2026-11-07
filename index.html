@@ -4037,9 +4037,17 @@ function openAxfixModal() {
   document.getElementById('axfix-list').innerHTML = list.map((t, i) => `<label style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;">
     <input type="checkbox" class="axfix-cb" data-ticket="${String(t.ticket).replace(/"/g, '&quot;')}" checked onchange="axfixCount()" style="width:18px;height:18px;accent-color:var(--green);flex:0 0 auto;">
     <div style="min-width:0;flex:1;"><div style="font-size:13px;"><b>${t.ticket || '—'}</b> · ${cleanDate(t.date) || '—'} · ${parseFloat(t.tons || 0).toFixed(2)} t</div>
-    <div style="font-size:11px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${(t.pickup || '—')} → ${(t.deliver || '—')}${t.driver ? ' · ' + t.driver : ''}</div></div></label>`).join('');
+    <div style="font-size:11px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${(t.pickup || '—')} → ${(t.deliver || '—')}${t.driver ? ' · ' + t.driver : ''}</div></div>
+    ${t.photo_url
+      ? `<button type="button" data-t="${String(t.ticket).replace(/"/g, '&quot;')}" onclick="axfixPhoto(this.dataset.t,event)" title="View ticket photo" style="flex:0 0 auto;background:var(--card2,#1b2233);border:1px solid var(--border);border-radius:8px;font-size:18px;padding:6px 10px;cursor:pointer;">📷</button>`
+      : `<span title="No photo saved for this ticket" style="flex:0 0 auto;font-size:11px;color:var(--text3);padding:0 6px;">no photo</span>`}</label>`).join('');
   axfixCount();
   document.getElementById('axfix-modal').style.display = 'flex';
+}
+function axfixPhoto(ticketNum, ev) {
+  if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+  const t = (DB.tickets || []).find(x => String(x.ticket) === String(ticketNum));
+  if (t && t.photo_url) viewPhoto(t.photo_url, t.ticket);
 }
 function closeAxfixModal() { document.getElementById('axfix-modal').style.display = 'none'; }
 function axfixAll(on) { document.querySelectorAll('.axfix-cb').forEach(c => c.checked = on); axfixCount(); }
