@@ -390,7 +390,7 @@ textarea:focus,input:focus{outline:none;border-color:var(--accent);}
       </div>
       <div style="font-size:12px;font-weight:600;color:var(--text2);margin-bottom:10px;" id="weekly-snapshot-label">—</div>
       <div style="font-size:11px;color:var(--text3);line-height:1.5;margin-bottom:10px;">
-        Only EA (direct-haul) loads in the selected date range/driver/carrier count here — Axelar sub-haul loads never do. <strong>Tons × Rate</strong> = tons × Amrize/Preferred rate on each load (what the load billed, before FSC, driver pay or fees). <strong>FSC + Tons × Rate</strong> = the total billed including fuel surcharge. <strong>Driver Made</strong> = each driver's cut of those same loads at their own pay rate — for a salary-mode driver this is a reference figure only, since their real pay is a fixed weekly amount, not tied to individual loads. <strong>FSC</strong> = each load's gross × that carrier's published fuel-surcharge % for that load's date.
+        Only EA (direct-haul) loads in the selected date range/driver/carrier count here — Axelar sub-haul loads never do. <strong>Tons × Rate</strong> = tons × Amrize/Preferred rate on each load (what the load billed, before FSC, driver pay or fees). <strong>FSC + Tons × Rate</strong> = the total billed including fuel surcharge.  <strong>FSC</strong> = each load's gross × that carrier's published fuel-surcharge % for that load's date.
       </div>
       <div class="metrics" id="daily-snapshot-metrics">
         <div class="metric" title="Count of EA (direct-haul) tickets in this date range matching the driver/carrier filters above. Excludes Axelar sub-haul loads and any ticket flagged as a scan error."><div class="metric-label">Total Loads</div><div class="metric-value" id="ds-loads">0</div></div>
@@ -398,7 +398,6 @@ textarea:focus,input:focus{outline:none;border-color:var(--accent);}
         <div class="metric" title="Sum of tons × rate for every load counted — what the loads billed before FSC, driver pay, or any fees."><div class="metric-label">Tons × Rate</div><div class="metric-value green" id="ds-ea-made">$0.00</div></div>
         <div class="metric" title="Sum of each load's gross × that load's carrier's published FSC% for that load's date — mixed-carrier date ranges correctly blend different carriers' rates."><div class="metric-label">⛽ FSC</div><div class="metric-value" style="color:var(--blue);" id="ds-fsc">$0.00</div></div>
         <div class="metric" style="grid-column:1/-1;" title="Tons × Rate plus FSC — the full amount these loads billed including fuel surcharge."><div class="metric-label">FSC + Tons × Rate (Total)</div><div class="metric-value green" id="ds-total">$0.00</div></div>
-        <div class="metric" title="Sum of what each driver is owed on these loads at their own pay rate (flat $/ton, % of Amrize rate, etc). Salary-mode drivers show a reference figure here — their actual pay is a flat weekly amount set separately."><div class="metric-label">🚚 Driver Made</div><div class="metric-value" style="color:var(--amber);" id="ds-driver-made">$0.00</div></div>
       </div>
       <div id="daily-snapshot-empty" style="display:none;font-size:12px;color:var(--text3);padding-top:6px;">No EA loads scanned for this range yet.</div>
       <div id="snapshot-breakdown-wrap" style="display:none;border-top:1px solid var(--border);margin-top:14px;padding-top:10px;">
@@ -3681,7 +3680,6 @@ function renderDailySnapshot() {
   const carrierSelect = document.getElementById('snapshot-carrier-select');
   const loadsEl = document.getElementById('ds-loads');
   const eaMadeEl = document.getElementById('ds-ea-made');
-  const driverMadeEl = document.getElementById('ds-driver-made');
   const fscEl = document.getElementById('ds-fsc');
   const tonsEl = document.getElementById('ds-tons');
   const totalEl = document.getElementById('ds-total');
@@ -3732,7 +3730,6 @@ function renderDailySnapshot() {
   if (tonsEl) tonsEl.textContent = combined.tons.toFixed(2);
   if (totalEl) totalEl.textContent = fmt$(combined.total);
   eaMadeEl.textContent = fmt$(combined.eaMade);
-  driverMadeEl.textContent = fmt$(combined.driverMade);
   fscEl.textContent = fmt$(combined.fscTotal);
   if (emptyEl) emptyEl.style.display = combined.loads ? 'none' : 'block';
 
@@ -3754,12 +3751,12 @@ function renderDailySnapshot() {
       if (!driverTickets.length) return null;
       const m = computeEaLoadMetrics(driverTickets);
       return { name, m };
-    }).filter(Boolean).sort((a,b) => b.m.driverMade - a.m.driverMade);
+    }).filter(Boolean).sort((a,b) => b.m.total - a.m.total);
     if (rows.length) {
       breakdownWrap.style.display = 'block';
-      const gridCss = 'display:grid;grid-template-columns:.7fr .9fr 1.25fr 1fr 1.25fr 1.25fr;gap:4px;text-align:right;';
+      const gridCss = 'display:grid;grid-template-columns:.7fr .9fr 1.3fr 1.1fr 1.3fr;gap:4px;text-align:right;';
       const header = `<div style="${gridCss}padding:0 0 6px;font-size:9px;color:var(--text3);text-transform:uppercase;">
-        <span>Loads</span><span>Tons</span><span>Tons×Rate</span><span>FSC</span><span>Total</span><span>Driver Pay</span>
+        <span>Loads</span><span>Tons</span><span>Tons×Rate</span><span>FSC</span><span>Total</span>
       </div>`;
       breakdownList.innerHTML = header + rows.map(r => `<div style="padding:8px 0;border-bottom:1px solid var(--border);">
         <div style="font-weight:600;font-size:13px;margin-bottom:3px;">${r.name}</div>
@@ -3769,7 +3766,6 @@ function renderDailySnapshot() {
           <span style="color:var(--green);">${fmt$(r.m.eaMade)}</span>
           <span style="color:var(--blue);">${fmt$(r.m.fscTotal)}</span>
           <span style="color:var(--green);font-weight:600;">${fmt$(r.m.total)}</span>
-          <span style="color:var(--amber);">${fmt$(r.m.driverMade)}</span>
         </div>
       </div>`).join('');
     } else {
