@@ -7463,7 +7463,7 @@ ${isPreview ? '<div class="preview-banner">⚠ PREVIEW ONLY — this settlement 
     <div class="party-label">Paid To</div>
     <div class="party-name">${ds.driver}</div>
     ${d&&d.truck_number?`<div class="party-line">Truck ${d.truck_number}</div>`:''}
-    ${isPercentageDriver(d)?`<div class="party-line" style="font-weight:700;color:#111;">Pay rate: ${parseFloat(d.pay_pct)}% of the load rate</div>`:''}
+    ${isPercentageDriver(d)?`<div class="party-line" style="font-weight:700;color:#111;">Pay rate: ${parseFloat(d.pay_pct)}% of the delivery</div>`:''}
   </div>
 </div>
 
@@ -7471,7 +7471,7 @@ ${(salaryMode && !hasHistoricalLoads) ? '' : `
 ${hasHistoricalLoads ? '<div style="font-size:11px;color:#888;margin-bottom:4px;">Loads completed this period — shown for reference; pay is a flat weekly salary, not based on these figures.</div>' : ''}
 <div class="tbl-wrap" style="overflow-x:auto;">
 <table>
-<thead><tr><th>#</th><th>Date</th><th>Ticket #</th><th>Company</th><th>Route</th><th>Tons</th>${isPercentageDriver(d) ? '<th>Pay %</th>' : '<th>Rate</th>'}<th>Total</th>${isPercentageDriver(d) ? '' : '<th>FSC</th>'}</tr></thead>
+<thead><tr><th>#</th><th>Date</th><th>Ticket #</th><th>Company</th><th>Route</th><th>Tons</th>${isPercentageDriver(d) ? '' : '<th>Rate</th>'}<th>Total</th>${isPercentageDriver(d) ? '' : '<th>FSC</th>'}</tr></thead>
 <tbody>
 ${rows.map((t,i) => {
   const rate = driverPayRate(t, d);
@@ -7486,7 +7486,7 @@ ${rows.map((t,i) => {
   // ("Truck EA19702"), so repeating it per row just ate width that FSC needed. This is what
   // was pushing FSC off the right edge and getting it silently clipped on a printed/PDF'd
   // settlement (the on-screen scroll that made it reachable there doesn't carry over to print).
-  return `<tr><td>${i+1}</td><td>${cleanDate(t.date)||'—'}</td><td>${t.ticket||'—'}</td><td>${carrierLabel}</td><td>${t.pickup||'—'} → ${t.deliver||'—'}</td><td>${parseFloat(t.tons||0).toFixed(2)}</td>${isPercentageDriver(d) ? `<td>${parseFloat(d.pay_pct)}%</td>` : `<td>${rateCell}</td>`}<td>${fmt(parseFloat(t.tons||0)*rate)}</td>${isPercentageDriver(d) ? '' : `<td>${fscCell}</td>`}</tr>`;
+  return `<tr><td>${i+1}</td><td>${cleanDate(t.date)||'—'}</td><td>${t.ticket||'—'}</td><td>${carrierLabel}</td><td>${t.pickup||'—'} → ${t.deliver||'—'}</td><td>${parseFloat(t.tons||0).toFixed(2)}</td>${isPercentageDriver(d) ? '' : `<td>${rateCell}</td>`}<td>${fmt(parseFloat(t.tons||0)*rate)}</td>${isPercentageDriver(d) ? '' : `<td>${fscCell}</td>`}</tr>`;
 }).join('')}
 </tbody>
 </table>
