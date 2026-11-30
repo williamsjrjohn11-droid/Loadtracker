@@ -768,6 +768,16 @@ textarea:focus,input:focus{outline:none;border-color:var(--accent);}
       <div id="lmc-job-list" style="margin-top:10px;"><div class="empty"><span class="empty-icon">🟡</span>No Lattimore jobs set up yet</div></div>
     </div>
 
+    <!-- Finley Redimix jobs — flat $/ton per destination -->
+    <div class="card">
+      <div class="card-title">🔵 Finley Jobs</div>
+      <div style="font-size:12px;color:var(--text2);line-height:1.6;margin:10px 0 12px;">
+        Add each Finley destination once with its $/ton. Add one rate per pickup plant and destination (for example Island Plant → Melissa, or Dolese → Melissa). Scanned Finley tickets then fill the rate in automatically by matching the pickup plant and the destination on the ticket.
+      </div>
+      <button class="btn btn-green" style="width:100%;" onclick="openFinJobForm()">➕ Add Finley Job</button>
+      <div id="fin-job-list" style="margin-top:10px;"><div class="empty"><span class="empty-icon">🔵</span>No Finley jobs set up yet</div></div>
+    </div>
+
     <!-- Live Report Preview — Axelar -->
     <div class="card">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;cursor:pointer;" onclick="toggleMetricsSection('axelar-report-preview-wrap','axelar-report-arrow','block')">
@@ -1763,7 +1773,7 @@ function switchTab(n) {
   if (n === 'settlements') renderSetts();
   if (n === 'drivers') renderDriverPay();
   if (n === 'weekly') renderWeekly();
-  if (n === 'reports') { populateReportYearFilter(); renderReportPreview(); renderEAReportPreview(); renderEAReportSummary(); renderInvoiceHistory(); renderFSCRateList(); renderResolveJobList(); renderLmcJobList(); initPercentageReportDates(); initCarrierReportDates(); initReconDates(); initTruckRevDates(); }
+  if (n === 'reports') { populateReportYearFilter(); renderReportPreview(); renderEAReportPreview(); renderEAReportSummary(); renderInvoiceHistory(); renderFSCRateList(); renderResolveJobList(); renderLmcJobList(); renderFinJobList(); initPercentageReportDates(); initCarrierReportDates(); initReconDates(); initTruckRevDates(); }
 }
 
 // Default the Percentage Driver Report range to "this month" the first time Reports is opened —
@@ -1802,7 +1812,7 @@ function initReconDates() {
   }
   const carrierEl = document.getElementById('recon-carrier');
   if (carrierEl && !carrierEl.options.length) {
-    const known = [...new Set(['Amrize', 'Preferred Materials', ...(DB.tickets||[]).map(t => t.carrier_override).filter(Boolean)])].sort();
+    const known = [...new Set(['Amrize', 'Preferred Materials', FINLEY_CARRIER, ...(DB.tickets||[]).map(t => t.carrier_override).filter(Boolean)])].sort();
     carrierEl.innerHTML = '<option value="">All Carriers</option>' + known.map(c => `<option value="${c}">${c}</option>`).join('');
   }
 }
@@ -2694,7 +2704,7 @@ async function processTickets() {
         mt = 'image/jpeg';
       }
       const block = mt.includes('pdf') ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: b64 } } : { type: 'image', source: { type: 'base64', media_type: mt, data: b64 } };
-      const text = await callClaude([{ role: 'user', content: [block, { type: 'text', text: 'Extract load ticket data. Return ONLY valid JSON, no markdown. This may be an Amrize-style ticket (has TRUCK NO./PLANT CODE/HAULER fields), a Preferred Materials-style ticket (has Yard/Truck/Driver Delivery Location fields instead — no plant code system), or a Lattimore Materials Co. (LMC)-style ticket (yellow carbon ticket, logo LMC top-left, a NO: ticket number top-right, fields Customer #:, Contract #:, Truck #:, Product:, Gross Lbs., Tare Lbs., Net Lbs., Net Tons — nearly everything except the printed labels is HANDWRITTEN, so read the handwriting carefully; the weights are written in POUNDS like 79,560 and may sit slightly below or beside their printed label, so match them by arithmetic: Gross minus Tare must equal Net; the "Total Tons Per Day" figure is only a handwritten tons number for this load, and is NOT a separate daily total), or a Resolve Aggregates-style ticket (has Customer/Order/P.O./Product/Carrier/Location/Vehicle fields — no plant code or Yard system, and critically no delivery address is printed anywhere on the ticket; the job/destination is identified only by the P.O. field, a short code printed BY ITSELF on its own line, e.g. "5203P.005" — note this is separate from the longer Order field just above it, e.g. "RPMx - 5203P Southside Hills Ph.1 (Rockwall)", which is a different, more descriptive field — read P.O. and Order as two separate values, never combine them into one string). Format: {"ticket":"#, from TICKET # in the top right, or Ticket # field, or Ticket No: field","date":"date","pickup":"pickup location — for a Preferred-style ticket, use the Yard name shown top-left, e.g. Grayson County Sand & Gravel — for a Resolve Aggregates-style ticket, use the Location field, e.g. Ravenna 2 - Resolve Aggregates","deliver":"delivery location — for a Preferred-style ticket, use the stamped DRIVER DELIVERY LOCATION text, e.g. MELISSA — for a Lattimore-style ticket use the handwritten Customer #: name, e.g. Pavecon Public Works (ignore the printed P/U text) — for a Resolve Aggregates-style ticket there is NO delivery address printed, so use the P.O. field\'s own short code as a stand-in for the job site, e.g. 5203P.005 (NOT the longer Order field text — just the short P.O. code by itself)","tons":"the NET tons figure specifically (not Gross, not M-Tons/metric tons) — for a ticket with a Tons/Pounds/M-Tons table, use the Net row\'s Tons column","gross_tons":"if the same weight table shows a Gross row, its Tons value — otherwise omit this field entirely","tare_tons":"if the same weight table shows a Tare row, its Tons value — otherwise omit this field entirely","hauler_number":"if shown, the value next to HAULER: on the ticket","truck_number":"if shown, the value next to TRUCK NO. on an Amrize-style ticket specifically — or, on a Lattimore-style ticket, the handwritten value next to Truck #: (e.g. AG04), with no spaces","plant_code":"if shown, the code like P4958 next to CUSTOMER: or ZONE: — format is P then 4 digits","origin_hint":"the supplier/yard/plant at top of ticket (for an LMC ticket: Lattimore Materials Co. (LMC)), e.g. Ambrose Sand & Gravel, Melissa Yard Crushed Stone, Royse City Yard, Grayson County Sand & Gravel, or Ravenna 2 - Resolve Aggregates","supplier_truck_id":"if this is a Preferred-style ticket, the full value next to Truck: near the top, e.g. 04 - AG TRANSPORT — this is the CARRIER\'S own internal truck/driver reference, distinct from TRUCK NO.","po_number":"if this is a Resolve Aggregates-style ticket, the short code printed by itself next to P.O.: on the ticket (NOT the longer Order field above it), e.g. 5203P.005 — otherwise omit this field entirely","order_number":"if this is a Resolve Aggregates-style ticket, the value next to Order: on the ticket — otherwise omit this field entirely","vehicle_id":"if this is a Resolve Aggregates-style ticket, the value next to Vehicle: on the ticket, e.g. 19702_EAE — otherwise omit this field entirely","carrier_name":"if this is a Resolve Aggregates-style ticket, the value next to Carrier: on the ticket, e.g. Earth Angels Express or TOP TIER TRUCKING — read it exactly as printed, do not infer it from the Vehicle field\'s suffix — otherwise omit this field entirely","gross_lbs":"Lattimore-style only: handwritten Gross pounds as a plain number, e.g. 79560 — otherwise omit","tare_lbs":"Lattimore-style only: handwritten Tare pounds as a plain number, e.g. 33340 — otherwise omit","net_lbs":"Lattimore-style only: handwritten Net pounds as a plain number, e.g. 46220 (if Net Lbs is blank but a number sits beside Net, Tons that is clearly pounds, use it) — otherwise omit","tons_written":"Lattimore-style only: the handwritten tons figure like 23.11 if present (near Net Tons / Load # / Total Tons Per Day) — otherwise omit","contract_number":"Lattimore-style only: the handwritten value next to Contract #:, e.g. 401083434 — otherwise omit","material":"if shown","time":"if shown, the value next to TIME on the ticket, e.g. 1:59 pm","customer_name":"if shown, the value next to CUSTOMER NAME or Customer: on the ticket, e.g. MCKINNEY READY MIX PLANT or RPM xConstruction, LLC","customer_number":"if shown, the value next to CUSTOMER: on the ticket (may match the zone code)","zone":"if shown, the value next to ZONE: on the ticket","product_code":"if shown, the value next to PRODUCT CODE on the ticket","product":"if shown, the value next to PRODUCT on the ticket, e.g. SG,CONCRETE SAND,#4-#200,W or Concrete Sand"}' }] }], 600);
+      const text = await callClaude([{ role: 'user', content: [block, { type: 'text', text: 'Extract load ticket data. Return ONLY valid JSON, no markdown. This may be an Amrize-style ticket (has TRUCK NO./PLANT CODE/HAULER fields), a Preferred Materials-style ticket (has Yard/Truck/Driver Delivery Location fields instead — no plant code system), or a Lattimore Materials Co. (LMC)-style ticket (yellow carbon ticket, logo LMC top-left, a NO: ticket number top-right, fields Customer #:, Contract #:, Truck #:, Product:, Gross Lbs., Tare Lbs., Net Lbs., Net Tons — nearly everything except the printed labels is HANDWRITTEN, so read the handwriting carefully; the weights are written in POUNDS like 79,560 and may sit slightly below or beside their printed label, so match them by arithmetic: Gross minus Tare must equal Net; the "Total Tons Per Day" figure is only a handwritten tons number for this load, and is NOT a separate daily total), or an Island Plant-style ticket (yard name top-left, Truck/Driver line, Order/Customer/Product/PO # block, Tons and Pounds columns) whose Customer is FINLEY REDIMIX LLC — read Customer: into customer_name exactly as printed (e.g. 154 - Finley Redimix LLC), Product: into product (e.g. CS - Concrete Sand), and use the Net row Tons as tons (e.g. 22.18); a second paper slip partly visible underneath is a separate document and must not be mixed into this ticket, or a Dolese Bros Co.-style ticket for the customer Finley Redimix (Dolese logo top-left with Coleman, OK, a long Ticket #: number, Order #, Sold To: FINLEY REDIMIX LLC, a Gross/Tare/Net table with BOTH a Pounds and a Tons column, a Destination: line such as MELISSA TX PLANT, a Comments line containing an ST code and a product number like #57, and a Veh Id: field — for this format use the Net row Tons column for tons, the Destination text for deliver, Dolese Bros Co. Coleman for pickup and origin_hint, the Veh Id value for truck_number, FINLEY REDIMIX LLC for customer_name, and the product number such as #57 for product; if the product is sand it will say sand), or a Resolve Aggregates-style ticket (has Customer/Order/P.O./Product/Carrier/Location/Vehicle fields — no plant code or Yard system, and critically no delivery address is printed anywhere on the ticket; the job/destination is identified only by the P.O. field, a short code printed BY ITSELF on its own line, e.g. "5203P.005" — note this is separate from the longer Order field just above it, e.g. "RPMx - 5203P Southside Hills Ph.1 (Rockwall)", which is a different, more descriptive field — read P.O. and Order as two separate values, never combine them into one string). Format: {"ticket":"#, from TICKET # in the top right, or Ticket # field, or Ticket No: field","date":"date","pickup":"pickup location — for a Preferred-style ticket, use the Yard name shown top-left, e.g. Grayson County Sand & Gravel — for a Resolve Aggregates-style ticket, use the Location field, e.g. Ravenna 2 - Resolve Aggregates","deliver":"delivery location — for a Preferred-style ticket, use the stamped DRIVER DELIVERY LOCATION text, e.g. MELISSA (if that stamped location is blank and the Customer is Finley Redimix, use the last part of the Order line instead, e.g. Melissa from 361 - Finley - Melissa) — for a Lattimore-style ticket use the handwritten Customer #: name, e.g. Pavecon Public Works (ignore the printed P/U text) — for a Resolve Aggregates-style ticket there is NO delivery address printed, so use the P.O. field\'s own short code as a stand-in for the job site, e.g. 5203P.005 (NOT the longer Order field text — just the short P.O. code by itself)","tons":"the NET tons figure specifically (not Gross, not M-Tons/metric tons) — for a ticket with a Tons/Pounds/M-Tons table, use the Net row\'s Tons column","gross_tons":"if the same weight table shows a Gross row, its Tons value — otherwise omit this field entirely","tare_tons":"if the same weight table shows a Tare row, its Tons value — otherwise omit this field entirely","hauler_number":"if shown, the value next to HAULER: on the ticket","truck_number":"if shown, the value next to TRUCK NO. on an Amrize-style ticket specifically — or, on a Lattimore-style ticket, the handwritten value next to Truck #: (e.g. AG04), with no spaces — or, on a Dolese/Finley-style ticket, the value next to Veh Id (e.g. EAE333)","plant_code":"if shown, the code like P4958 next to CUSTOMER: or ZONE: — format is P then 4 digits","origin_hint":"the supplier/yard/plant at top of ticket (for an LMC ticket: Lattimore Materials Co. (LMC)), e.g. Ambrose Sand & Gravel, Melissa Yard Crushed Stone, Royse City Yard, Grayson County Sand & Gravel, or Ravenna 2 - Resolve Aggregates","supplier_truck_id":"if this is a Preferred-style ticket, the full value next to Truck: near the top, e.g. 04 - AG TRANSPORT — this is the CARRIER\'S own internal truck/driver reference, distinct from TRUCK NO.","po_number":"if this is a Resolve Aggregates-style ticket, the short code printed by itself next to P.O.: on the ticket (NOT the longer Order field above it), e.g. 5203P.005 — otherwise omit this field entirely","order_number":"the value next to Order: on the ticket when there is one (a Resolve Aggregates-style ticket, or a Finley ticket printed by a yard such as Island Plant, e.g. 361 - Finley - Melissa) — otherwise omit this field entirely","vehicle_id":"if this is a Resolve Aggregates-style ticket, the value next to Vehicle: on the ticket, e.g. 19702_EAE — otherwise omit this field entirely","carrier_name":"if this is a Resolve Aggregates-style ticket, the value next to Carrier: on the ticket, e.g. Earth Angels Express or TOP TIER TRUCKING — read it exactly as printed, do not infer it from the Vehicle field\'s suffix — otherwise omit this field entirely","gross_lbs":"Lattimore-style only: handwritten Gross pounds as a plain number, e.g. 79560 — otherwise omit","tare_lbs":"Lattimore-style only: handwritten Tare pounds as a plain number, e.g. 33340 — otherwise omit","net_lbs":"Lattimore-style only: handwritten Net pounds as a plain number, e.g. 46220 (if Net Lbs is blank but a number sits beside Net, Tons that is clearly pounds, use it) — otherwise omit","tons_written":"Lattimore-style only: the handwritten tons figure like 23.11 if present (near Net Tons / Load # / Total Tons Per Day) — otherwise omit","contract_number":"Lattimore-style only: the handwritten value next to Contract #:, e.g. 401083434 — otherwise omit","material":"if shown","time":"if shown, the value next to TIME on the ticket, e.g. 1:59 pm","customer_name":"if shown, the value next to CUSTOMER NAME or Customer: on the ticket, e.g. MCKINNEY READY MIX PLANT or RPM xConstruction, LLC","customer_number":"if shown, the value next to CUSTOMER: on the ticket (may match the zone code)","zone":"if shown, the value next to ZONE: on the ticket","product_code":"if shown, the value next to PRODUCT CODE on the ticket","product":"if shown, the value next to PRODUCT on the ticket, e.g. SG,CONCRETE SAND,#4-#200,W or Concrete Sand"}' }] }], 600);
       const t = JSON.parse(text);
       t.file = f.name;
       // Weight-math safety check — Net should equal Gross minus Tare. If the ticket's
@@ -2786,6 +2796,13 @@ async function processTickets() {
       t.zone = String(t.zone || '').trim();
       t.product_code = String(t.product_code || '').trim();
       t.product = String(t.product || '').trim();
+      // Finley tickets printed by an Amrize/Preferred yard (e.g. Island Plant) have no stamped delivery
+      // location — the destination is the end of the Order line, e.g. "361 - Finley - Melissa".
+      t.order_number = String(t.order_number || '').trim();
+      if (/finley/i.test(t.customer_name) || /finley/i.test(t.order_number)) {
+        const _om = t.order_number.match(/finley\s*[-–—]\s*(.+)$/i);
+        if (!String(t.deliver || '').trim() && _om) t.deliver = _om[1].trim();
+      }
       // Pre-fill driver with whoever was last selected this session — saves re-picking
       // on every scan when one driver is running a batch of tickets. Editable per-card.
       if (t.business === 'ea') t.driver = _lastUsedDriver || '';
@@ -3010,6 +3027,29 @@ function autoMatchRate(t) {
         t.rate_match_label = `Lattimore → ${lm.plant_name} @ $${lm.rate_per_ton.toFixed(2)}/ton`;
       }
     }
+    if (!t.rate_direct && detectCarrierAndOrigin(t).carrier === FINLEY_CARRIER) {
+      // Finley rates are per pickup plant AND destination ("Island Plant → Melissa"). The destination
+      // can show up in the delivery text OR in the Order line ("361 - Finley - Melissa"). A rate with no
+      // pickup (older / blank) matches any pickup but loses to a pickup-specific rate.
+      const norm = s => String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+      const pickH = norm(String(t.pickup||'') + ' ' + String(t.origin_hint||''));
+      const dests = [norm(t.deliver), norm(t.order_number)].filter(Boolean);
+      let fm = null, best = -1;
+      DB.rates.forEach(r => {
+        if (!r.active || r.origin !== FIN_ORIGIN) return;
+        const parts = String(r.plant_name||'').split('→');
+        const rp = parts.length > 1 ? norm(parts[0]) : '';
+        const rd = norm(parts.length > 1 ? parts[1] : parts[0]);
+        if (!rd || !dests.some(d => d.includes(rd) || rd.includes(d))) return;
+        if (rp && !pickH.includes(rp)) return;
+        const score = rd.length + rp.length + (rp ? 100 : 0);
+        if (score > best) { best = score; fm = r; }
+      });
+      if (fm) {
+        t.rate_direct = fm.rate_per_ton;
+        t.rate_match_label = `Finley → ${fm.plant_name} @ $${fm.rate_per_ton.toFixed(2)}/ton`;
+      }
+    }
     if (!t.rate_direct && (hint.includes('resolve') || hint.includes('ravenna'))) {
       const norm = s => String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
       const poNorm = norm(t.deliver || t.po_number);
@@ -3184,6 +3224,14 @@ function renderTicketReview() {
           <div style="font-size:10px;margin-top:2px;color:${t.rate_match_label?'var(--green)':'var(--amber)'};">${t.rate_match_label?('✨ '+t.rate_match_label):(t.plant_code?'⚠ No rate match — enter manually':'')}</div>
         </div>
       </div>
+      ${detectCarrierAndOrigin(t).carrier === FINLEY_CARRIER ? `<div style="display:grid;grid-template-columns:1fr 1.6fr;gap:6px;align-items:end;margin-top:6px;">
+        <div><div style="font-size:10px;color:var(--text3);text-transform:uppercase;margin-bottom:2px;">Material (sets FSC)</div>
+          <select style="${inputStyle}" onchange="finSetKind(${i},this.value)">
+            <option value="rock" ${finleyKind(t)==='rock'?'selected':''}>Rock</option>
+            <option value="sand" ${finleyKind(t)==='sand'?'selected':''}>Sand</option>
+          </select></div>
+        <div id="ptk-fin-fsc-${i}" style="font-size:11px;padding-bottom:6px;">${finFscPreview(t)}</div>
+      </div>` : ''}
       <div id="ptk-driver-wrap-${i}" style="display:${(t.business||'')==='ea'?'block':'none'};margin-top:6px;">
         <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:6px;">
           <div><div style="font-size:10px;color:var(--text3);text-transform:uppercase;margin-bottom:2px;">Truck #</div>
@@ -3354,6 +3402,96 @@ function getFSCPctForDate(dateStr, carrier) {
   return match ? match.fsc_pct : null;
 }
 
+// ─── FINLEY REDIMIX: flat-dollar FSC per LOAD (rock vs sand), not a percentage ───────────────
+// Finley's GM emails a dollar amount each week ("rock $41 and sand $26"). Stored in the same FSC
+// table: the rock amount under carrier 'Finley Redimix', the sand amount under the hidden key
+// 'Finley Redimix|sand' (fsc_pct column holds dollars for these two). Everything else — Amrize,
+// Preferred, Resolve — keeps working as a percentage exactly as before.
+const FINLEY_CARRIER = 'Finley Redimix';
+const FINLEY_SAND_KEY = 'Finley Redimix|sand';
+const FIN_ORIGIN = 'Finley: Dolese';
+function finleyKind(t) {
+  const p = String((t && t.product) || '') + ' ' + String((t && t.material) || '');
+  if (/\[sand\]/i.test(p)) return 'sand';
+  if (/\[rock\]/i.test(p)) return 'rock';
+  return /sand/i.test(p) ? 'sand' : 'rock';
+}
+// Flat $ for this ticket's week and material, or null when that week has no Finley FSC entered.
+function finleyFlatFsc(t) {
+  const key = finleyKind(t) === 'sand' ? FINLEY_SAND_KEY : FINLEY_CARRIER;
+  return getFSCPctForDate(t.date, key);
+}
+// One place that answers "how much FSC does this load earn?" for every carrier.
+//   basis = the dollar amount a percentage FSC is applied to (gross for EA totals, the driver's
+//   subtotal for payouts). Flat carriers ignore basis. Returns {amt, pct, flat, missing}.
+function ticketFscInfo(t, basis, carrierArg) {
+  const carrier = carrierArg || detectCarrierAndOrigin(t).carrier;
+  if (carrier === FINLEY_CARRIER) {
+    const f = finleyFlatFsc(t);
+    return { amt: f === null ? 0 : f, pct: null, flat: true, missing: f === null };
+  }
+  const pct = getFSCPctForDate(t.date, carrier);
+  return { amt: pct === null ? 0 : basis * (pct / 100), pct, flat: false, missing: pct === null };
+}
+function ticketFscAmount(t, basis, carrierArg) { return ticketFscInfo(t, basis, carrierArg).amt; }
+// For the payout / invoice screens, whose per-load input is a percentage of `basis`: a flat
+// dollar amount is converted to the equivalent percentage so the existing math lands on exactly
+// that many dollars. null = no FSC entered for that week (same as before).
+function fscPctForTicket(t, basis, carrierArg) {
+  const info = ticketFscInfo(t, basis, carrierArg);
+  if (info.missing) return null;
+  if (!info.flat) return info.pct;
+  return basis > 0 ? info.amt / basis * 100 : 0;
+}
+// Flat-FSC row on Review Payout / Invoice: the dollar box drives a hidden % box so every total
+// downstream (settlement, doc, export) keeps reading the same field it always did.
+function flatFscSync(prefix, i) {
+  const flatEl = document.getElementById(prefix + '-fsc-flat-' + i);
+  const pctEl = document.getElementById(prefix + '-fsc-pct-' + i);
+  if (!flatEl || !pctEl) return;
+  let basis = 0;
+  if (prefix === 'payout') {
+    const t = _payoutPreviewTickets[i];
+    const d = (DB.drivers || []).find(x => x.name === _payoutPreviewDriver);
+    basis = parseFloat(t.tons || 0) * driverPayRate(t, d);
+  } else {
+    const t = _invoicePreviewTickets[i];
+    basis = parseFloat(t.tons || 0) * parseFloat(t.rate_direct || 0);
+  }
+  const v = flatEl.value;
+  pctEl.value = v === '' ? '' : (basis > 0 ? String(parseFloat(v) / basis * 100) : '0');
+  if (prefix === 'payout') updatePayoutTotal(); else updateInvoiceTotal();
+}
+function flatFscRowHtml(prefix, i, t, basis, savedFsc) {
+  const auto = finleyFlatFsc(t);
+  const flatAmt = savedFsc !== undefined ? savedFsc.amt : auto;
+  const has = flatAmt !== null && flatAmt !== undefined && flatAmt !== '';
+  const hiddenPct = !has ? '' : (basis > 0 ? String(parseFloat(flatAmt) / basis * 100) : '0');
+  const isAuto = savedFsc === undefined && auto !== null;
+  const kind = finleyKind(t);
+  return `<div style="width:100%;display:flex;align-items:center;justify-content:flex-end;gap:6px;font-size:11px;color:${has?'var(--text3)':'var(--amber)'};margin-top:2px;">
+    <span>FSC (${kind}, flat per load): $</span>
+    <input type="number" step="0.01" id="${prefix}-fsc-flat-${i}" value="${has ? (Math.round(parseFloat(flatAmt)*100)/100) : ''}" placeholder="not set" oninput="flatFscSync('${prefix}',${i})" style="width:64px;padding:3px 5px;font-size:11px;background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text);text-align:right;">
+    <input type="hidden" id="${prefix}-fsc-pct-${i}" value="${hiddenPct}">
+    <span>${isAuto ? '<span title="Auto-filled from the weekly Finley FSC" style="color:var(--green);">auto</span>' : (has ? '<span style="color:var(--amber);">override</span>' : '')} = <strong id="${prefix}-fsc-dollar-${i}">$0.00</strong></span>
+  </div>`;
+}
+// Review-card helpers for Finley scans (rock/sand pick + a one-line FSC preview).
+function finFscPreview(t) {
+  const f = finleyFlatFsc(t);
+  const kind = finleyKind(t);
+  return f === null
+    ? `<span style="color:var(--amber);">⚠ No Finley FSC entered for this ticket's week (${kind})</span>`
+    : `<span style="color:var(--green);">⛽ FSC $${f.toFixed(2)} flat per load (${kind})</span>`;
+}
+function finSetKind(i, kind) {
+  const t = pendingTickets[i]; if (!t) return;
+  const base = String(t.product || '').replace(/\s*\[(rock|sand)\]\s*/ig, ' ').trim();
+  t.product = (base + ' [' + kind.toUpperCase() + ']').trim();
+  const el = document.getElementById('ptk-fin-fsc-' + i);
+  if (el) el.innerHTML = finFscPreview(t);
+}
+
 function driverPayRate(ticket, driver) {
   const amrizeRate = parseFloat(ticket && ticket.rate_direct || 0);
   if (!driver) return amrizeRate;
@@ -3445,10 +3583,8 @@ function _renderDashInner() {
     // Each ticket's own carrier determines which FSC% applies — Amrize and Preferred
     // Materials (and anyone added later) can have a different rate for the same week.
     const eaFscTotal = eaTickets.reduce((a,t) => {
-      const carrier = detectCarrierAndOrigin(t).carrier;
-      const pct = getFSCPctForDate(t.date, carrier);
-      if (pct === null) return a;
-      return a + parseFloat(t.tons||0) * parseFloat(t.rate_direct||0) * (pct/100);
+      const basis = parseFloat(t.tons||0) * parseFloat(t.rate_direct||0);
+      return a + ticketFscAmount(t, basis);
     }, 0);
     _eaFSC.textContent = fmt$(eaFscTotal);
   }
@@ -3670,9 +3806,7 @@ function computeEaLoadMetrics(tickets) {
     // Each ticket's own carrier determines which FSC% applies — a mixed day of Amrize and
     // Preferred Materials loads correctly uses each one's own published rate, not one rate
     // applied to everything.
-    const carrier = detectCarrierAndOrigin(t).carrier;
-    const pct = getFSCPctForDate(t.date, carrier);
-    if (pct !== null) fscTotal += gross * (pct/100);
+    fscTotal += ticketFscAmount(t, gross);
   });
   return { loads: tickets.length, tons: tonsTotal, eaMade, driverMade, fscTotal, total: eaMade + fscTotal };
 }
@@ -3819,8 +3953,9 @@ function exportEASnapshotExcel() {
     const payRate = driverPayRate(t, driver);
     const driverMade = tons * payRate;
     const carrier = detectCarrierAndOrigin(t).carrier;
-    const pct = getFSCPctForDate(t.date, carrier);
-    const fsc = pct !== null ? gross * (pct/100) : 0;
+    const _fi = ticketFscInfo(t, gross, carrier);
+    const pct = _fi.flat ? (_fi.missing ? null : 'flat/load') : _fi.pct;
+    const fsc = _fi.amt;
     tTons += tons; tEaMade += gross; tDriverMade += driverMade; tFsc += fsc;
     rows.push([t.ticket||'', cleanDate(t.date), t.driver||'', carrier, t.pickup||'', t.deliver||'', round2(tons), round2(rate), round2(gross), round2(payRate), round2(driverMade), pct===null?'':pct, round2(fsc), round2(gross+fsc)]);
   });
@@ -3906,8 +4041,9 @@ function buildTruckDriverRevenueReport(fromVal, toVal) {
     const rate = parseFloat(t.rate_direct||0);
     const base = tons * rate;
     const carrier = detectCarrierAndOrigin(t).carrier;
-    const pct = getFSCPctForDate(t.date, carrier) || 0;
-    const fsc = base * (pct/100);
+    const _fi = ticketFscInfo(t, base, carrier);
+    const pct = _fi.flat ? 'flat/load' : (_fi.pct || 0);
+    const fsc = _fi.amt;
     return { t, tons, base, fsc, total: base+fsc, carrier, pct, truck: truckForTicket(t, driverByName), month: monthLabelFor(t.date) };
   }).sort((a,b) => (parseLocalDate(a.t.date)||0) - (parseLocalDate(b.t.date)||0));
 
@@ -5093,7 +5229,8 @@ function renderPayoutList() {
     // per-load FSC input on Review Payout, and a driver hauling both Amrize and Preferred
     // Materials loads in the same settlement needs each load's own correct rate, not one
     // rate applied across the board.
-    const autoFscPct = getFSCPctForDate(t.date, detectCarrierAndOrigin(t).carrier);
+    const _isFin = detectCarrierAndOrigin(t).carrier === FINLEY_CARRIER;
+    const autoFscPct = fscPctForTicket(t, parseFloat(t.tons||0) * rate);
     const pctMode = pctModeDriver;
     const fscPct = pctMode ? 0 : (savedFsc !== undefined ? savedFsc.pct : (autoFscPct !== null ? autoFscPct : ''));
     const isAuto = !pctMode && savedFsc === undefined && autoFscPct !== null;
@@ -5114,7 +5251,7 @@ function renderPayoutList() {
         ${pctMode ? `<div style="font-size:11px;color:var(--text2);margin-top:1px;">${parseFloat(t.tons||0).toFixed(2)} t × $${rate.toFixed(2)} <span style="color:var(--text3);">(${d.pay_pct}% cut)</span></div>` : ''}
         <div style="font-weight:700;color:${(noRate||noTons)?'var(--amber)':'var(--text)'};">${(noRate||noTons)?'⚠ $0.00':fmt$(amount)}</div>
       </div>
-      ${pctMode ? '' : `<div style="width:100%;display:flex;align-items:center;justify-content:flex-end;gap:6px;font-size:11px;color:${noFscRate?'var(--amber)':'var(--text3)'};margin-top:2px;">
+      ${pctMode ? '' : _isFin ? flatFscRowHtml('payout', i, t, parseFloat(t.tons||0) * rate, savedFsc) : `<div style="width:100%;display:flex;align-items:center;justify-content:flex-end;gap:6px;font-size:11px;color:${noFscRate?'var(--amber)':'var(--text3)'};margin-top:2px;">
         <span>FSC:</span>
         <input type="number" step="0.01" id="payout-fsc-pct-${i}" value="${fscPct}" placeholder="${noFscRate?'not set':''}" oninput="updatePayoutTotal()" style="width:52px;padding:3px 5px;font-size:11px;background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text);text-align:right;">
         <span>% ${isAuto?'<span title="Auto-filled from weekly rate table" style="color:var(--green);">auto</span>':(noFscRate?'':'<span title="Manually overridden" style="color:var(--amber);">override</span>')} = <strong id="payout-fsc-dollar-${i}">$0.00</strong></span>
@@ -5751,7 +5888,7 @@ function buildFSCDetails(includedTickets) {
     const pctInput = document.getElementById('payout-fsc-pct-' + i);
     const pct = parseFloat(pctInput?.value || 0) || 0;
     const amt = subtotal * (pct/100);
-    details[t.ticket] = { pct, amt };
+    details[t.ticket] = { pct, amt, ...(detectCarrierAndOrigin(t).carrier === FINLEY_CARRIER ? { flat: true } : {}) };
     total += amt;
   });
   return { details, total };
@@ -5767,9 +5904,10 @@ function buildFSCDetailsAuto(tickets, driver) {
     const subtotal = parseFloat(t.tons||0) * driverPayRate(t, driver);
     // Each ticket's own carrier determines which FSC% applies — a salary driver hauling both
     // Amrize and Preferred Materials loads needs each load's own correct rate.
-    const pct = getFSCPctForDate(t.date, detectCarrierAndOrigin(t).carrier) || 0;
-    const amt = subtotal * (pct/100);
-    details[t.ticket] = { pct, amt };
+    const _fi = ticketFscInfo(t, subtotal);
+    const amt = _fi.amt;
+    const pct = _fi.flat ? (subtotal > 0 ? amt / subtotal * 100 : 0) : (_fi.pct || 0);
+    details[t.ticket] = { pct, amt, ...(_fi.flat ? { flat: true } : {}) };
     total += amt;
   });
   return { details, total };
@@ -6104,7 +6242,7 @@ function renderFSCRateList() {
   const el = document.getElementById('fsc-rate-list');
   const summaryEl = document.getElementById('fsc-rate-list-summary');
   if (!el) return;
-  const rates = [...(DB.fscRates||[])].sort((a,b) => new Date(getMondayOfWeek(b.week_start)||0) - new Date(getMondayOfWeek(a.week_start)||0));
+  const rates = [...(DB.fscRates||[])].filter(r => (r.carrier||'Amrize') !== FINLEY_SAND_KEY).sort((a,b) => new Date(getMondayOfWeek(b.week_start)||0) - new Date(getMondayOfWeek(a.week_start)||0));
   if (!rates.length) {
     el.innerHTML = '<div class="empty"><span class="empty-icon">⛽</span>No FSC rates set yet</div>';
     if (summaryEl) summaryEl.textContent = 'No weeks entered yet';
@@ -6119,9 +6257,12 @@ function renderFSCRateList() {
   const today = new Date().toISOString().slice(0,10);
   const allCarriers = [...new Set(rates.map(r => r.carrier || 'Amrize'))].sort();
   const currentByCarrier = allCarriers.map(c => ({ carrier: c, pct: getFSCPctForDate(today, c) })).filter(x => x.pct !== null);
+  const _finSandNow = getFSCPctForDate(today, FINLEY_SAND_KEY);
   if (summaryEl) {
     const summaryHtml = currentByCarrier.length
-      ? currentByCarrier.map(x => `<div>${x.carrier}: <strong>${x.pct}%</strong></div>`).join('')
+      ? currentByCarrier.map(x => x.carrier === FINLEY_CARRIER
+          ? `<div>${x.carrier}: <strong>Rock $${parseFloat(x.pct).toFixed(2)}${_finSandNow !== null ? ' · Sand $' + parseFloat(_finSandNow).toFixed(2) : ''}</strong> per load</div>`
+          : `<div>${x.carrier}: <strong>${x.pct}%</strong></div>`).join('')
       : '<div>No current-week rate set for any carrier</div>';
     summaryEl.innerHTML = summaryHtml + `<div style="font-size:11px;color:var(--text3);margin-top:4px;">Tap to view all ${rates.length} entr${rates.length===1?'y':'ies'}</div>`;
   }
@@ -6135,7 +6276,7 @@ function renderFSCRateList() {
         <div style="font-size:12px;color:var(--text2);">${r.notes||''}</div>
       </div>
       <div style="display:flex;align-items:center;gap:10px;">
-        <div style="font-family:'Barlow Condensed',sans-serif;font-size:22px;font-weight:700;color:var(--accent);">${r.fsc_pct}%</div>
+        <div style="font-family:'Barlow Condensed',sans-serif;font-size:${(r.carrier||'Amrize')===FINLEY_CARRIER?'16':'22'}px;font-weight:700;color:var(--accent);text-align:right;">${(r.carrier||'Amrize')===FINLEY_CARRIER ? (() => { const s = (DB.fscRates||[]).find(x => (x.carrier||'') === FINLEY_SAND_KEY && getMondayOfWeek(x.week_start) === getMondayOfWeek(r.week_start)); return 'Rock $' + parseFloat(r.fsc_pct).toFixed(2) + '<br>Sand ' + (s ? '$' + parseFloat(s.fsc_pct).toFixed(2) : '—') + ' /load'; })() : r.fsc_pct + '%'}</div>
         <button class="btn btn-sm" style="background:var(--surface2);border:1px solid var(--border2);" onclick="openFSCRateForm('${r.id}')">✏️</button>
       </div>
     </div>`;
@@ -6265,6 +6406,14 @@ function openFSCRateForm(id) {
   wsInput.dataset.editId = r ? r.id : '';
   populateFscCarrierSelect(r ? (r.carrier || 'Amrize') : '');
   document.getElementById('fsc-rate-pct').value = r ? r.fsc_pct : '';
+  document.getElementById('fsc-rate-rock').value = '';
+  document.getElementById('fsc-rate-sand').value = '';
+  if (r && (r.carrier||'Amrize') === FINLEY_CARRIER) {
+    document.getElementById('fsc-rate-rock').value = r.fsc_pct;
+    const _s = (DB.fscRates||[]).find(x => (x.carrier||'') === FINLEY_SAND_KEY && getMondayOfWeek(x.week_start) === getMondayOfWeek(r.week_start));
+    document.getElementById('fsc-rate-sand').value = _s ? _s.fsc_pct : '';
+  }
+  toggleFlatFscFields();
   document.getElementById('fsc-rate-notes').value = r ? (r.notes||'') : '';
   document.getElementById('fsc-rate-delete-btn').style.display = r ? 'inline-block' : 'none';
   document.getElementById('fsc-rate-modal').classList.add('open');
@@ -6278,7 +6427,7 @@ function openFSCRateForm(id) {
 // entry for the week instead of creating a separate one for the new carrier.
 function populateFscCarrierSelect(selectedCarrier) {
   const select = document.getElementById('fsc-rate-carrier');
-  const knownCarriers = [...new Set(['Amrize', 'Preferred Materials', 'Resolve Aggregates', ...(DB.fscRates||[]).map(x => x.carrier || 'Amrize')])].sort();
+  const knownCarriers = [...new Set(['Amrize', 'Preferred Materials', 'Resolve Aggregates', FINLEY_CARRIER, ...(DB.fscRates||[]).map(x => x.carrier || 'Amrize')])].filter(c => c !== FINLEY_SAND_KEY).sort();
   let optionsHtml = selectedCarrier ? '' : `<option value="" disabled selected>— Select carrier —</option>`;
   optionsHtml += knownCarriers.map(c => `<option value="${c.replace(/"/g,'&quot;')}" ${c===selectedCarrier?'selected':''}>${c}</option>`).join('');
   optionsHtml += `<option value="__new__">➕ Type a new carrier…</option>`;
@@ -6286,12 +6435,22 @@ function populateFscCarrierSelect(selectedCarrier) {
   document.getElementById('fsc-rate-carrier-custom-wrap').style.display = 'none';
   document.getElementById('fsc-rate-carrier-custom').value = '';
   toggleResolveEstimateButton();
+  toggleFlatFscFields();
 }
 
 function onFscRateCarrierChange() {
   const select = document.getElementById('fsc-rate-carrier');
   document.getElementById('fsc-rate-carrier-custom-wrap').style.display = select.value === '__new__' ? 'block' : 'none';
   toggleResolveEstimateButton();
+  toggleFlatFscFields();
+}
+// Finley is paid a flat $ per load (rock / sand) instead of a percentage: swap the input boxes.
+function toggleFlatFscFields() {
+  const sel = document.getElementById('fsc-rate-carrier');
+  const flat = !!sel && sel.value === FINLEY_CARRIER;
+  const pw = document.getElementById('fsc-rate-pct-wrap'), fw = document.getElementById('fsc-rate-flat-wrap');
+  if (pw) pw.style.display = flat ? 'none' : 'block';
+  if (fw) fw.style.display = flat ? 'block' : 'none';
 }
 
 // The diesel-price estimate only makes sense for Resolve Aggregates — every other carrier's
@@ -6347,11 +6506,12 @@ async function saveFSCRateForm() {
   let carrier = document.getElementById('fsc-rate-carrier').value;
   if (carrier === '__new__') carrier = document.getElementById('fsc-rate-carrier-custom').value.trim();
   if (!carrier) { showGlobalAlert('⚠ Select or type a carrier — this doesn\'t default to Amrize anymore, on purpose, so a new entry can\'t silently overwrite the wrong one.', 'err'); return; }
-  const pct = parseFloat(document.getElementById('fsc-rate-pct').value);
-  if (isNaN(pct)) { showGlobalAlert('⚠ Enter a valid FSC%.', 'err'); return; }
   const notes = document.getElementById('fsc-rate-notes').value.trim();
   const editId = wsInput.dataset.editId;
   const weekStart = getMondayOfWeek(weekStartRaw); // normalize to the Monday of whatever week they picked
+  if (carrier === FINLEY_CARRIER) { await saveFinleyFscRates(weekStart, notes); return; }
+  const pct = parseFloat(document.getElementById('fsc-rate-pct').value);
+  if (isNaN(pct)) { showGlobalAlert('⚠ Enter a valid FSC%.', 'err'); return; }
 
   // A week can now have a DIFFERENT rate per carrier — only flag a collision when both the
   // week AND the carrier match, not just the week.
@@ -6377,14 +6537,39 @@ async function saveFSCRateForm() {
   showGlobalAlert(`✅ FSC% for ${carrier}, week of ${weekStart} set to ${pct}%`, 'ok');
 }
 
+// Finley: one form saves BOTH weekly numbers (rock $/load and sand $/load) as two FSC rows.
+async function saveFinleyFscRates(weekStart, notes) {
+  const rock = parseFloat(document.getElementById('fsc-rate-rock').value);
+  const sand = parseFloat(document.getElementById('fsc-rate-sand').value);
+  if (isNaN(rock) || rock < 0) { showGlobalAlert('⚠ Enter the Rock FSC dollars per load.', 'err'); return; }
+  if (isNaN(sand) || sand < 0) { showGlobalAlert('⚠ Enter the Sand FSC dollars per load.', 'err'); return; }
+  const had = (DB.fscRates||[]).find(x => getMondayOfWeek(x.week_start) === weekStart && (x.carrier||'Amrize') === FINLEY_CARRIER && x.id !== document.getElementById('fsc-rate-week-start').dataset.editId);
+  if (had && !confirm(`There's already a Finley FSC for the week of ${weekStart} (rock $${parseFloat(had.fsc_pct).toFixed(2)}). Overwrite it?`)) return;
+  const saved = [];
+  for (const [carrier, amt] of [[FINLEY_CARRIER, rock], [FINLEY_SAND_KEY, sand]]) {
+    const ex = (DB.fscRates||[]).find(x => getMondayOfWeek(x.week_start) === weekStart && (x.carrier||'Amrize') === carrier);
+    const rate = { id: ex ? ex.id : ('fsc_'+Date.now()+'_'+Math.random().toString(36).slice(2,6)), week_start: weekStart, carrier, fsc_pct: amt, notes };
+    if (ex) DB.fscRates[DB.fscRates.findIndex(x => x.id === ex.id)] = rate; else DB.fscRates.push(rate);
+    saved.push(rate);
+  }
+  save(); renderFSCRateList(); closeFSCRateModal();
+  for (const r of saved) await gasPost({action: 'saveFSCRate', fscRate: r});
+  showGlobalAlert(`✅ Finley FSC, week of ${weekStart}: rock $${rock.toFixed(2)} · sand $${sand.toFixed(2)} per load`, 'ok');
+}
+
 async function deleteFSCRateForm() {
   const editId = document.getElementById('fsc-rate-week-start').dataset.editId;
   if (!editId) return;
   if (!confirm('Delete this FSC% entry? Loads in that week will show no FSC until you add a new one.')) return;
-  DB.fscRates = (DB.fscRates||[]).filter(x => x.id !== editId);
+  const _del = (DB.fscRates||[]).find(x => x.id === editId);
+  const _alsoDel = (_del && (_del.carrier||'Amrize') === FINLEY_CARRIER)
+    ? (DB.fscRates||[]).filter(x => (x.carrier||'') === FINLEY_SAND_KEY && getMondayOfWeek(x.week_start) === getMondayOfWeek(_del.week_start)).map(x => x.id)
+    : [];
+  DB.fscRates = (DB.fscRates||[]).filter(x => x.id !== editId && !_alsoDel.includes(x.id));
   save(); renderFSCRateList();
   closeFSCRateModal();
   await gasPost({action: 'deleteFSCRate', id: editId});
+  for (const id of _alsoDel) await gasPost({action: 'deleteFSCRate', id});
   showGlobalAlert('🗑 FSC rate deleted', 'ok');
 }
 
@@ -6435,7 +6620,7 @@ async function saveLmcJobForm() {
   const createdAt = (idx >= 0 && DB.rates[idx].created_at) ? DB.rates[idx].created_at : new Date().toISOString();
   const job = { status: 'ACTIVE', origin: LMC_ORIGIN, supplier: 'Lattimore Materials', servcagent: '', plant_code: '', plant_name: plantName, rate_per_ton: rate, notes, active: true, orig_plant_name: _lmcOrigName || plantName, created_at: createdAt };
   if (idx >= 0) { DB.rates[idx] = {...DB.rates[idx], ...job}; } else { DB.rates.push(job); }
-  save(); renderLmcJobList(); closeLmcJobModal();
+  save(); renderLmcJobList(); renderFinJobList(); closeLmcJobModal();
   await gasPost({action: 'saveResolveJob', job});
   showGlobalAlert(`✅ ${plantName} set to $${rate.toFixed(2)}/ton`, 'ok');
 }
@@ -6443,9 +6628,65 @@ async function deleteLmcJobForm() {
   if (!_lmcOrigName) return;
   if (!confirm(`Remove the Lattimore job "${_lmcOrigName}"? Tickets for it will stop auto-filling a rate until you add it back.`)) return;
   DB.rates = (DB.rates||[]).filter(r => !(r.origin === LMC_ORIGIN && r.plant_name === _lmcOrigName));
-  save(); renderLmcJobList(); closeLmcJobModal();
+  save(); renderLmcJobList(); renderFinJobList(); closeLmcJobModal();
   await gasPost({action: 'deleteResolveJob', plant_name: _lmcOrigName, origin: LMC_ORIGIN});
   showGlobalAlert('🗑 Lattimore job removed', 'ok');
+}
+
+// ─── LATTIMORE (LMC) JOBS — same Rates tab/matching as Resolve, origin 'Finley: LMC' ──
+const FIN_ORIGIN_JOB = FIN_ORIGIN;
+let _finOrigName = '';
+function renderFinJobList() {
+  const el = document.getElementById('fin-job-list');
+  if (!el) return;
+  const jobs = (DB.rates||[]).filter(r => r.origin === FIN_ORIGIN_JOB);
+  if (!jobs.length) { el.innerHTML = '<div class="empty"><span class="empty-icon">🔵</span>No Finley rates set up yet</div>'; return; }
+  el.innerHTML = jobs.map(j => `<div class="card" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+    <div><div style="font-weight:600;">${j.plant_name}</div><div style="font-size:12px;color:var(--text2);">${j.notes||''}</div></div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <div style="font-family:'Barlow Condensed',sans-serif;font-size:22px;font-weight:700;color:var(--accent);">$${parseFloat(j.rate_per_ton||0).toFixed(2)}/ton</div>
+      <button class="btn btn-sm" style="background:var(--surface2);border:1px solid var(--border2);" onclick="openFinJobForm(this.dataset.n)" data-n="${String(j.plant_name).replace(/"/g,'&quot;')}">✏️</button>
+    </div>
+  </div>`).join('');
+}
+function openFinJobForm(name) {
+  const j = name ? (DB.rates||[]).find(r => r.origin === FIN_ORIGIN_JOB && r.plant_name === name) : null;
+  _finOrigName = j ? j.plant_name : '';
+  document.getElementById('fin-job-modal-title').textContent = j ? '🔵 Edit Finley Rate' : '🔵 Add Finley Rate';
+  const _pp = j ? String(j.plant_name).split('→') : [];
+  document.getElementById('fin-job-pickup').value = _pp.length > 1 ? _pp[0].trim() : '';
+  document.getElementById('fin-job-name').value = j ? (_pp.length > 1 ? _pp[1].trim() : j.plant_name) : '';
+  document.getElementById('fin-job-rate').value = j ? j.rate_per_ton : '';
+  document.getElementById('fin-job-notes').value = j ? (j.notes||'') : '';
+  document.getElementById('fin-job-delete-btn').style.display = j ? 'inline-flex' : 'none';
+  document.getElementById('fin-job-modal').style.display = 'flex';
+}
+function closeFinJobModal() { document.getElementById('fin-job-modal').style.display = 'none'; }
+async function saveFinJobForm() {
+  const _dest = document.getElementById('fin-job-name').value.trim();
+  const _pick = document.getElementById('fin-job-pickup').value.trim();
+  if (!_dest) { showGlobalAlert('⚠ Enter the destination as written on the ticket.', 'err'); return; }
+  const plantName = _pick ? `${_pick} → ${_dest}` : _dest;
+  const rate = parseFloat(document.getElementById('fin-job-rate').value);
+  if (isNaN(rate) || rate <= 0) { showGlobalAlert('⚠ Enter the rate per ton.', 'err'); return; }
+  const notes = document.getElementById('fin-job-notes').value.trim();
+  const dupe = (DB.rates||[]).find(r => r.origin === FIN_ORIGIN_JOB && r.plant_name.toLowerCase() === plantName.toLowerCase() && r.plant_name !== _finOrigName);
+  if (dupe) { showGlobalAlert('⚠ A Finley rate for that pickup and destination already exists.', 'err'); return; }
+  const idx = (DB.rates||[]).findIndex(r => r.origin === FIN_ORIGIN_JOB && r.plant_name === _finOrigName);
+  const createdAt = (idx >= 0 && DB.rates[idx].created_at) ? DB.rates[idx].created_at : new Date().toISOString();
+  const job = { status: 'ACTIVE', origin: FIN_ORIGIN_JOB, supplier: 'Finley Redimix', servcagent: '', plant_code: '', plant_name: plantName, rate_per_ton: rate, notes, active: true, orig_plant_name: _finOrigName || plantName, created_at: createdAt };
+  if (idx >= 0) { DB.rates[idx] = {...DB.rates[idx], ...job}; } else { DB.rates.push(job); }
+  save(); renderFinJobList(); closeFinJobModal();
+  await gasPost({action: 'saveResolveJob', job});
+  showGlobalAlert(`✅ ${plantName} set to $${rate.toFixed(2)}/ton`, 'ok');
+}
+async function deleteFinJobForm() {
+  if (!_finOrigName) return;
+  if (!confirm(`Remove the Finley rate "${_finOrigName}"? Tickets for it will stop auto-filling a rate until you add it back.`)) return;
+  DB.rates = (DB.rates||[]).filter(r => !(r.origin === FIN_ORIGIN_JOB && r.plant_name === _finOrigName));
+  save(); renderFinJobList(); closeFinJobModal();
+  await gasPost({action: 'deleteResolveJob', plant_name: _finOrigName, origin: FIN_ORIGIN_JOB});
+  showGlobalAlert('🗑 Finley rate removed', 'ok');
 }
 
 function renderResolveJobList() {
@@ -6581,7 +6822,7 @@ async function saveResolveJobForm() {
   const job = { status: 'ACTIVE', origin: RESOLVE_ORIGIN, supplier: 'Resolve Aggregates', servcagent: '', plant_code: '', plant_name: plantName, rate_per_ton: rate, notes, active: true, orig_plant_name: origPlantName, created_at: createdAt };
 
   if (idx >= 0) { DB.rates[idx] = {...DB.rates[idx], ...job}; } else { DB.rates.push(job); }
-  save(); renderResolveJobList(); renderLmcJobList();
+  save(); renderResolveJobList(); renderLmcJobList(); renderFinJobList();
   closeResolveJobModal();
   await gasPost({action: 'saveResolveJob', job});
   showGlobalAlert(`✅ ${plantName} set to $${rate.toFixed(2)}/ton`, 'ok');
@@ -6592,7 +6833,7 @@ async function deleteResolveJobForm() {
   if (!origPlantName) return;
   if (!confirm(`Remove the Resolve job "${origPlantName}"? Tickets for that P.O. will stop auto-filling a rate until you add it back.`)) return;
   DB.rates = (DB.rates||[]).filter(r => !(r.origin === RESOLVE_ORIGIN && r.plant_name === origPlantName));
-  save(); renderResolveJobList(); renderLmcJobList();
+  save(); renderResolveJobList(); renderLmcJobList(); renderFinJobList();
   closeResolveJobModal();
   await gasPost({action: 'deleteResolveJob', plant_name: origPlantName});
   showGlobalAlert('🗑 Resolve job removed', 'ok');
@@ -6654,7 +6895,7 @@ function openInvoiceGenerator() {
 function populateInvoiceCustomerFilter(selectValue) {
   const el = document.getElementById('inv-customer-filter');
   if (!el) return;
-  const known = [...new Set(['Amrize', 'Preferred Materials', ...(DB.tickets||[]).map(t => t.carrier_override).filter(Boolean)])].sort();
+  const known = [...new Set(['Amrize', 'Preferred Materials', FINLEY_CARRIER, ...(DB.tickets||[]).map(t => t.carrier_override).filter(Boolean)])].sort();
   el.innerHTML = '<option value="__all__">All Customers</option>' + known.map(c => `<option value="${c.replace(/"/g,'&quot;')}">${c}</option>`).join('');
   el.value = known.includes(selectValue) ? selectValue : '__all__';
 }
@@ -6734,7 +6975,8 @@ function previewInvoiceRange() {
     const savedFsc = _invoiceFSCPrefill[t.ticket];
     // Each ticket's own carrier determines which FSC% applies — same reasoning as everywhere
     // else FSC gets computed.
-    const autoFscPct = getFSCPctForDate(t.date, detectCarrierAndOrigin(t).carrier);
+    const _isFin = rowCustomer === FINLEY_CARRIER;
+    const autoFscPct = fscPctForTicket(t, amount);
     const fscPct = savedFsc !== undefined ? savedFsc.pct : (autoFscPct !== null ? autoFscPct : '');
     const isAuto = savedFsc === undefined && autoFscPct !== null;
     const noFscRate = autoFscPct === null && savedFsc === undefined;
@@ -6748,7 +6990,7 @@ function previewInvoiceRange() {
         <div>${parseFloat(t.tons||0).toFixed(2)} t × $${parseFloat(t.rate_direct||0).toFixed(2)}</div>
         <div style="font-weight:700;">${fmt$(amount)}</div>
       </div>
-      ${billedElsewhere ? '' : `<div style="width:100%;display:flex;align-items:center;justify-content:flex-end;gap:6px;font-size:11px;color:${noFscRate?'var(--amber)':'var(--text3)'};margin-top:2px;">
+      ${billedElsewhere ? '' : _isFin ? flatFscRowHtml('inv', i, t, amount, savedFsc) : `<div style="width:100%;display:flex;align-items:center;justify-content:flex-end;gap:6px;font-size:11px;color:${noFscRate?'var(--amber)':'var(--text3)'};margin-top:2px;">
         <span>FSC:</span>
         <input type="number" step="0.01" id="inv-fsc-pct-${i}" value="${fscPct}" placeholder="${noFscRate?'not set':''}" oninput="updateInvoiceTotal()" style="width:52px;padding:3px 5px;font-size:11px;background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text);text-align:right;">
         <span>% ${isAuto?'<span style="color:var(--green);">auto</span>':(noFscRate?'':'<span style="color:var(--amber);">override</span>')} = <strong id="inv-fsc-dollar-${i}">$0.00</strong></span>
@@ -6810,7 +7052,7 @@ function buildInvoiceFSCDetails() {
     const pctInput = document.getElementById('inv-fsc-pct-' + i);
     const pct = parseFloat(pctInput?.value || 0) || 0;
     const amt = subtotal * (pct/100);
-    details[t.ticket] = { pct, amt };
+    details[t.ticket] = { pct, amt, ...(detectCarrierAndOrigin(t).carrier === FINLEY_CARRIER ? { flat: true } : {}) };
     total += amt;
   });
   return { details, total };
@@ -6889,8 +7131,8 @@ function buildInvoiceExcelRows(rows, fscByTicket, billTo, periodLabel) {
     const rate = parseFloat(t.rate_direct||0);
     const amount = tons * rate;
     const fscInfo = fscByTicket[t.ticket] || {};
-    const fscPct = fscInfo.pct !== undefined ? parseFloat(fscInfo.pct)||0 : 0;
-    const fscAmt = fscInfo.amt !== undefined ? parseFloat(fscInfo.amt)||0 : amount*(fscPct/100);
+    const fscPct = fscInfo.flat ? 'flat/load' : (fscInfo.pct !== undefined ? parseFloat(fscInfo.pct)||0 : 0);
+    const fscAmt = fscInfo.amt !== undefined ? parseFloat(fscInfo.amt)||0 : amount*((parseFloat(fscPct)||0)/100);
     tTons += tons; tAmount += amount; tFsc += fscAmt;
     aoa.push([t.ticket||'', cleanDate(t.date), customer, t.pickup||'', t.deliver||'', round2(tons), round2(rate), round2(amount), fscPct, round2(fscAmt), round2(amount+fscAmt)]);
   });
@@ -6913,7 +7155,7 @@ function exportInvoicePreviewExcel() {
     const pctEl = document.getElementById('inv-fsc-pct-' + i);
     if (!pctEl) return;
     const pct = parseFloat(pctEl.value||0) || 0;
-    fscByTicket[t.ticket] = { pct, amt: parseFloat(t.tons||0)*parseFloat(t.rate_direct||0)*(pct/100) };
+    fscByTicket[t.ticket] = { pct, amt: parseFloat(t.tons||0)*parseFloat(t.rate_direct||0)*(pct/100), ...(detectCarrierAndOrigin(t).carrier === FINLEY_CARRIER ? { flat: true } : {}) };
   });
   const customerFilter = document.getElementById('inv-customer-filter') ? document.getElementById('inv-customer-filter').value : '__all__';
   const s = loadInvoiceSettings();
@@ -7173,7 +7415,7 @@ ${rows.map((t,i) => {
   const rate = driverPayRate(t, d);
   const rateCell = fmt(rate);
   const fscRow = fscDetails[t.ticket];
-  const fscCell = fscRow ? `${fmt(fscRow.amt)} (${fscRow.pct}%)` : '—';
+  const fscCell = fscRow ? `${fmt(fscRow.amt)} (${fscRow.flat ? 'flat' : fscRow.pct + '%'})` : '—';
   // Abbreviated so it doesn't crowd the row — full names are still visible on the Carrier &
   // Payroll Report and in the Rates tab if the shorthand ever needs disambiguating.
   const carrierLabel = detectCarrierAndOrigin(t).carrier.replace('Preferred Materials', 'Preferred').replace('Other / Unmatched', 'Unmatched');
@@ -7325,7 +7567,7 @@ ${rows.map((t,i) => {
   const fscRow = invFscDetails[t.ticket];
   const subtotal = parseFloat(t.tons||0)*parseFloat(t.rate_direct||0);
   const fscAmtRow = fscRow ? fscRow.amt : 0;
-  const fscCell = fscRow ? `${fmt(fscRow.amt)} (${fscRow.pct}%)` : '—';
+  const fscCell = fscRow ? `${fmt(fscRow.amt)} (${fscRow.flat ? 'flat' : fscRow.pct + '%'})` : '—';
   return `<tr><td>${i+1}</td><td>${t.ticket||'—'}</td><td>${cleanDate(t.date)||'—'}</td><td>${t.customer_name||t.deliver||'—'}</td><td>${t.product||'—'}</td><td>${parseFloat(t.tons||0).toFixed(2)}</td><td>${fmt(t.rate_direct)}</td><td>${fmt(subtotal)}</td><td>${fscCell}</td><td>${fmt(subtotal+fscAmtRow)}</td></tr>`;
 }).join('')}
 <tr class="total-row"><td colspan="8" style="text-align:right;">TOTAL DUE &nbsp;·&nbsp; ${rows.length} line item${rows.length===1?'':'s'}${invFscTotal?` &nbsp;·&nbsp; incl. ${fmt(invFscTotal)} FSC`:''}</td><td colspan="2">${fmt(inv.total_amount)}</td></tr>
@@ -7414,6 +7656,8 @@ function detectCarrierAndOrigin(t) {
   // to the raw pickup address text — some tickets don't get a populated origin_hint, but the
   // pickup line itself usually still says "Melissa Yard Crushed Stone" or similar.
   const hint = String(t.origin_hint || t.pickup || '').toLowerCase();
+  // Finley Redimix tickets are printed by Dolese Bros Co. (Coleman, OK plant) and sold to Finley.
+  if (hint.includes('dolese') || hint.includes('finley') || /finley/i.test(String(t.customer_name || ''))) return { carrier: FINLEY_CARRIER, origin: FIN_ORIGIN };
   if (hint.includes('ambrose')) return { carrier: 'Amrize', origin: 'Amrize: Ambrose' };
   if (hint.includes('melissa')) return { carrier: 'Amrize', origin: 'Amrize: Melissa Rail' };
   if (hint.includes('grayson')) return { carrier: 'Preferred Materials', origin: 'Preferred: Grayson' };
@@ -7455,8 +7699,7 @@ function buildCarrierPayrollReportData(fromVal, toVal) {
     const originKey = normalizeAddressForGrouping(origin);
     const tons = parseFloat(t.tons||0);
     const gross = tons * parseFloat(t.rate_direct||0);
-    const fscPct = getFSCPctForDate(t.date, carrier) || 0;
-    const fscAmt = gross * (fscPct/100);
+    const fscAmt = ticketFscAmount(t, gross, carrier);
     if (!byCarrier[carrier]) byCarrier[carrier] = { loads:0, tons:0, gross:0, fsc:0, origins:{} };
     byCarrier[carrier].loads++;
     byCarrier[carrier].tons += tons;
@@ -7494,8 +7737,7 @@ function buildCarrierPayrollReportData(fromVal, toVal) {
       const driverSubtotal = tons * driverRate;
       rec.baseTakeHome += driverSubtotal;
       if (!isPercentageDriver(d)) {
-        const fscPct = getFSCPctForDate(t.date, carrier) || 0;
-        rec.fscTakeHome += driverSubtotal * (fscPct/100);
+        rec.fscTakeHome += ticketFscAmount(t, driverSubtotal, carrier);
       }
     }
   });
@@ -7953,7 +8195,7 @@ function renderAll() {
   const wp = document.getElementById('panel-weekly');
   if (wp && wp.classList.contains('active')) renderWeekly();
   const rp = document.getElementById('panel-reports');
-  if (rp && rp.classList.contains('active')) { populateReportYearFilter(); renderReportPreview(); renderEAReportPreview(); renderEAReportSummary(); renderInvoiceHistory(); renderFSCRateList(); renderResolveJobList(); renderLmcJobList(); }
+  if (rp && rp.classList.contains('active')) { populateReportYearFilter(); renderReportPreview(); renderEAReportPreview(); renderEAReportSummary(); renderInvoiceHistory(); renderFSCRateList(); renderResolveJobList(); renderLmcJobList(); renderFinJobList(); }
   const dp = document.getElementById('panel-drivers');
   if (dp && dp.classList.contains('active')) renderDriverPay();
 }
@@ -8389,7 +8631,7 @@ function editTicketCarrier(ticketNum) {
   document.getElementById('ticket-carrier-modal-sub').textContent = `Ticket ${ticketNum} — auto-detected as: ${autoDetected}`;
   // Suggest every carrier already in use (built-ins plus anything typed in before) so this
   // stays useful as more customers get added, without needing a code change each time.
-  const known = [...new Set(['Amrize', 'Preferred Materials', ...(DB.tickets||[]).map(t => t.carrier_override).filter(Boolean)])].sort();
+  const known = [...new Set(['Amrize', 'Preferred Materials', FINLEY_CARRIER, ...(DB.tickets||[]).map(t => t.carrier_override).filter(Boolean)])].sort();
   const select = document.getElementById('ticket-carrier-select');
   const current = ticket.carrier_override || '';
   select.innerHTML = `<option value="">— Auto-detect (clear override) —</option>`
@@ -8698,9 +8940,20 @@ if ('serviceWorker' in navigator) {
       </div>
       <div style="font-size:11px;color:var(--text3);margin-top:4px;">Each carrier publishes their own FSC% — Amrize and Preferred Materials can have different rates for the same week. Double-check this says the right one before saving — a new entry doesn't stay defaulted to whichever carrier was open last.</div>
     </div>
-    <div class="invoice-field">
+    <div class="invoice-field" id="fsc-rate-pct-wrap">
       <label>FSC % (e.g. 10 for 10%)</label>
       <input type="number" step="0.01" id="fsc-rate-pct" placeholder="10">
+    </div>
+    <div id="fsc-rate-flat-wrap" style="display:none;">
+      <div class="invoice-field">
+        <label>Rock — FSC $ per load</label>
+        <input type="number" step="0.01" id="fsc-rate-rock" placeholder="41">
+      </div>
+      <div class="invoice-field">
+        <label>Sand — FSC $ per load</label>
+        <input type="number" step="0.01" id="fsc-rate-sand" placeholder="26">
+        <div style="font-size:11px;color:var(--text3);margin-top:4px;">Finley sends a flat dollar amount per load each week (rock and sand), not a percentage. It is paid 100% to the driver, same as every other FSC.</div>
+      </div>
     </div>
     <div id="fsc-rate-resolve-estimate-wrap" style="display:none;margin:-4px 0 10px;">
       <button type="button" class="btn" style="font-size:12px;padding:6px 10px;" onclick="estimateResolveFscPct()">🔮 Estimate from this week's diesel price</button>
@@ -8757,6 +9010,35 @@ if ('serviceWorker' in navigator) {
       <button class="btn btn-red" id="lmc-job-delete-btn" style="display:none;margin-right:auto;" onclick="deleteLmcJobForm()">🗑 Delete</button>
       <button class="btn" onclick="closeLmcJobModal()">Cancel</button>
       <button class="btn btn-green" onclick="saveLmcJobForm()">✅ Save</button>
+    </div>
+  </div>
+</div>
+
+<div id="fin-job-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;align-items:center;justify-content:center;padding:16px;">
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:420px;max-height:85vh;overflow-y:auto;">
+    <div class="invoice-modal-title" id="fin-job-modal-title">🔵 Add Finley Rate</div>
+    <div class="invoice-field">
+      <label>Pickup plant / yard</label>
+      <input type="text" id="fin-job-pickup" placeholder="e.g. Island Plant   or   Dolese">
+      <div style="font-size:11px;color:var(--text3);margin-top:4px;">Where the load is picked up — the rate can be different for each plant. Leave blank to use this rate for any pickup.</div>
+    </div>
+    <div class="invoice-field">
+      <label>Destination</label>
+      <input type="text" id="fin-job-name" placeholder="e.g. Melissa">
+      <div style="font-size:11px;color:var(--text3);margin-top:4px;">Matches loosely against the delivery / Order line on the ticket — "Melissa" matches both "MELISSA TX PLANT" and "361 - Finley - Melissa".</div>
+    </div>
+    <div class="invoice-field">
+      <label>Rate per ton ($)</label>
+      <input type="number" step="0.01" id="fin-job-rate">
+    </div>
+    <div class="invoice-field">
+      <label>Notes (optional)</label>
+      <input type="text" id="fin-job-notes" placeholder="e.g. Sand and rock same rate">
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:6px;">
+      <button class="btn btn-red" id="fin-job-delete-btn" style="display:none;margin-right:auto;" onclick="deleteFinJobForm()">🗑 Delete</button>
+      <button class="btn" onclick="closeFinJobModal()">Cancel</button>
+      <button class="btn btn-green" onclick="saveFinJobForm()">✅ Save</button>
     </div>
   </div>
 </div>
