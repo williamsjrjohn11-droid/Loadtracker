@@ -7214,8 +7214,8 @@ function exportInvoicePreviewExcel() {
   const periodLabel = dates.length ? `${dates.reduce((a,b)=>new Date(a)<new Date(b)?a:b)} to ${dates.reduce((a,b)=>new Date(a)>new Date(b)?a:b)}` : '';
   if (isFinleyBill(billTo)) {
     const fd = finInvoiceDateFor(included);
-    XLSX.writeFile(finInvoiceWorkbook((s.fromName||'Earth Angels Express') + ' LLC.', fd, finInvoiceNumber(fd), included, fscByTicket), `Finley_Invoice_Draft_${finInvoiceNumber(fd)}.xlsx`);
-    showGlobalAlert(`⬇ Exported ${included.length} load(s).`, 'ok');
+    finDownloadInvoice((s.fromName||'Earth Angels Express') + ' LLC.', fd, finInvoiceNumber(fd), included, fscByTicket, `Finley_Invoice_Draft_${finInvoiceNumber(fd)}.xlsx`)
+      .then(() => showGlobalAlert(`⬇ Exported ${included.length} load(s).`, 'ok'));
     return;
   }
   const aoa = buildInvoiceExcelRows(included, fscByTicket, billTo, periodLabel);
@@ -7234,8 +7234,8 @@ function exportInvoiceExcel(id) {
   try { fscByTicket = typeof inv.fsc_details === 'string' ? JSON.parse(inv.fsc_details||'{}') : (inv.fsc_details||{}); } catch(e) { fscByTicket = {}; }
   const periodLabel = `${inv.period_start||'?'} to ${inv.period_end||'?'}`;
   if (isFinleyBill(inv.bill_to)) {
-    XLSX.writeFile(finInvoiceWorkbook((loadInvoiceSettings().fromName||'Earth Angels Express') + ' LLC.', inv.invoice_date, inv.invoice_number, rows, fscByTicket), `Finley_Invoice_${inv.invoice_number}.xlsx`);
-    showGlobalAlert(`⬇ Exported ${inv.invoice_number}.`, 'ok');
+    finDownloadInvoice((loadInvoiceSettings().fromName||'Earth Angels Express') + ' LLC.', inv.invoice_date, inv.invoice_number, rows, fscByTicket, `Finley_Invoice_${inv.invoice_number}.xlsx`)
+      .then(() => showGlobalAlert(`⬇ Exported ${inv.invoice_number}.`, 'ok'));
     return;
   }
   const aoa = buildInvoiceExcelRows(rows, fscByTicket, inv.bill_to||'Amrize', periodLabel);
@@ -7567,14 +7567,15 @@ function finInvoiceNumber(dateStr) {
   return num;
 }
 function finSource(t) {
-  const p = String(t.pickup||'') + ' ' + String(t.origin_hint||'');
-  if (/dolese/i.test(p)) return 'Dolese';
+  const p = String(t.pickup||'') + ' ' + String(t.origin_hint||'') + ' ' + String(t.customer_name||'');
+  if (/dolese|coleman/i.test(p)) return 'Dolese';
   if (/island|united/i.test(p)) return 'United';
-  return String(t.pickup||'').trim().split(/[\s,\-]+/)[0] || '';
+  return finleyKind(t) === 'sand' ? 'United' : 'Dolese';   // sand comes from United, rock from Dolese
 }
 function finPlant(t) {
-  const d = String(t.deliver||'').replace(/\b(TX|Plant)\b/gi, '').replace(/\s+/g, ' ').trim();
-  return d || 'Melissa';
+  const raw = String(t.deliver||'') + ' ' + String(t.order_number||'');
+  if (/melissa/i.test(raw) || !String(t.deliver||'').trim()) return 'Melissa';
+  return String(t.deliver).replace(/\b(TX|Plant)\b/gi, '').replace(/\s+/g, ' ').trim();
 }
 function finInvoiceLines(rows, fscByTicket) {
   return rows.map(t => {
@@ -7606,6 +7607,64 @@ function finInvoiceWorkbook(name, invDate, invNum, rows, fscByTicket) {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Invoice');
   return wb;
+}
+// Styled Excel (yellow title bar, bold centered headers, $ on Haul Total) — same look as the Master
+// spreadsheet. Needs ExcelJS (loaded on demand); falls back to the plain version if it can't load.
+function loadExcelJS() {
+  return new Promise((resolve) => {
+    if (window.ExcelJS) return resolve(window.ExcelJS);
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
+    s.onload = () => resolve(window.ExcelJS || null);
+    s.onerror = () => resolve(null);
+    document.head.appendChild(s);
+  });
+}
+async function finDownloadInvoice(name, invDate, invNum, rows, fscByTicket, fileName) {
+  const EJ = await loadExcelJS();
+  if (!EJ) { XLSX.writeFile(finInvoiceWorkbook(name, invDate, invNum, rows, fscByTicket), fileName); return false; }
+  const lines = finInvoiceLines(rows, fscByTicket);
+  const wb = new EJ.Workbook();
+  const ws = wb.addWorksheet('Invoice');
+  [12,10,12,10,14,9,9,13,9].forEach((w, i) => { ws.getColumn(i+1).width = w; });
+  const ctr = { horizontal: 'center', vertical: 'middle' };
+  const bold = { name: 'Calibri', size: 11, bold: true };
+  ws.mergeCells('A1:H1');
+  const a1 = ws.getCell('A1');
+  a1.value = name; a1.font = { name: 'Calibri', size: 14, bold: true }; a1.alignment = ctr;
+  a1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFCC' } };
+  ws.getRow(1).height = 18;
+  ws.getCell('A2').value = 'Invoice Date'; ws.getCell('A3').value = 'Invoice #';
+  ['A2','A3'].forEach(k => { ws.getCell(k).font = bold; ws.getCell(k).alignment = { horizontal: 'right' }; });
+  ws.mergeCells('B2:C2'); ws.mergeCells('B3:C3');
+  ws.getCell('B2').value = finDateMDY(invDate); ws.getCell('B3').value = /^\d+$/.test(invNum) ? Number(invNum) : invNum;
+  ['B2','B3'].forEach(k => { ws.getCell(k).alignment = ctr; ws.getCell(k).font = { name: 'Calibri', size: 11 }; });
+  ['Date','Source','Plant','Material','Ticket #','Tons','Rate','Haul Total','FSC'].forEach((t, i) => {
+    const c = ws.getCell(5, i+1); c.value = t; c.font = bold; c.alignment = ctr;
+  });
+  lines.forEach((l, i) => {
+    const r = 6 + i;
+    const vals = [l.date, l.source, l.plant, l.material, /^\d+$/.test(l.ticket) ? Number(l.ticket) : l.ticket, l.tons, l.rate, { formula: `F${r}*G${r}`, result: l.haul }, l.fsc];
+    vals.forEach((v, j) => {
+      const c = ws.getCell(r, j+1); c.value = v; c.alignment = ctr; c.font = { name: 'Calibri', size: 11 };
+      if (j === 5 || j === 6 || j === 8) c.numFmt = '0.00';
+      if (j === 7) c.numFmt = '"$"#,##0.00';
+    });
+  });
+  const first = 6, last = 5 + lines.length, tr = last + 2;
+  const haul = round2(lines.reduce((a,l)=>a+l.haul,0)), fsc = round2(lines.reduce((a,l)=>a+l.fsc,0));
+  [['Haul Total', { formula: `SUM(H${first}:H${last})`, result: haul }, tr],
+   ['Haul FSC',   { formula: `SUM(I${first}:I${last})`, result: fsc },  tr+1],
+   ['Total',      { formula: `SUM(H${tr}:H${tr+2})`,     result: round2(haul+fsc) }, tr+3]].forEach(([lab, v, r]) => {
+    const g = ws.getCell(r, 7); g.value = lab; g.font = bold; g.alignment = ctr;
+    const hc = ws.getCell(r, 8); hc.value = v; hc.alignment = ctr; hc.numFmt = '#,##0.00'; hc.font = { name: 'Calibri', size: 11 };
+  });
+  const buf = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  return true;
 }
 function printFinleyInvoice(inv, rows, details) {
   const s = loadInvoiceSettings();
