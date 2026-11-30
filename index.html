@@ -402,6 +402,7 @@ textarea:focus,input:focus{outline:none;border-color:var(--accent);}
         <div class="metric" title="Sum of each load's gross × that load's carrier's published FSC% for that load's date — mixed-carrier date ranges correctly blend different carriers' rates."><div class="metric-label">⛽ FSC</div><div class="metric-value" style="color:var(--blue);" id="ds-fsc">$0.00</div></div>
         <div class="metric" title="Tons × Rate plus FSC — the full amount these loads billed including fuel surcharge."><div class="metric-label">FSC + Tons &amp; Rate = (Total)</div><div class="metric-value green" id="ds-total">$0.00</div></div>
       </div>
+      <div id="daily-snapshot-fsc-warn" style="display:none;font-size:12px;color:var(--amber);background:rgba(245,166,35,0.10);border:1px solid var(--amber);border-radius:8px;padding:8px 10px;margin-top:8px;"></div>
       <div id="daily-snapshot-empty" style="display:none;font-size:12px;color:var(--text3);padding-top:6px;">No EA loads scanned for this range yet.</div>
       <div id="snapshot-breakdown-wrap" style="display:none;border-top:1px solid var(--border);margin-top:14px;padding-top:10px;">
         <div style="font-size:12px;font-weight:600;color:var(--text2);margin-bottom:10px;">Per-Driver Breakdown</div>
@@ -1095,7 +1096,7 @@ async function uploadPhotoToDrive(file, ticketNum, convertedB64) {
     uploadName = file.name.replace(/\.[^.]+$/, '') + '.jpg';
   }
   const metadata = {
-    name: `Ticket_${ticketNum}_${new Date().toISOString().slice(0,10)}_${uploadName}`,
+    name: `Ticket_${ticketNum}_${localDateStr(new Date())}_${uploadName}`,
     parents: [DRIVE_FOLDER_ID]
   };
 
@@ -1784,8 +1785,8 @@ function initPercentageReportDates() {
   if (!fromEl || !toEl || fromEl.value || toEl.value) return;
   const now = new Date();
   const first = new Date(now.getFullYear(), now.getMonth(), 1);
-  fromEl.value = first.toISOString().slice(0,10);
-  toEl.value = now.toISOString().slice(0,10);
+  fromEl.value = localDateStr(first);
+  toEl.value = localDateStr(now);
 }
 
 // Default the Carrier & Payroll Report to the most recently completed Mon–Sun week — this is
@@ -3374,6 +3375,14 @@ function parseLocalDate(dateStr) {
   return isNaN(d) ? null : d;
 }
 
+// Today's date in the phone's OWN time zone as yyyy-mm-dd. (new Date().toISOString() is UTC, which
+// flips to "tomorrow" every evening after 6pm Central — that put Sunday-night FSC entries on the
+// NEXT week and made the snapshot open on tomorrow's date.)
+function localDateStr(d) {
+  d = d || new Date();
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+
 function getMondayOfWeek(dateStr) {
   const d = parseLocalDate(dateStr);
   if (!d || isNaN(d)) return null;
@@ -3728,7 +3737,7 @@ function jumpDailySnapshotToday() {
   const startInput = document.getElementById('daily-snapshot-date');
   const endInput = document.getElementById('snapshot-end-date');
   if (!startInput || !endInput) return;
-  const today = new Date().toISOString().slice(0,10);
+  const today = localDateStr(new Date());
   startInput.value = today;
   endInput.value = today;
   renderDailySnapshot();
@@ -3738,7 +3747,7 @@ function jumpSnapshotThisWeek() {
   const startInput = document.getElementById('daily-snapshot-date');
   const endInput = document.getElementById('snapshot-end-date');
   if (!startInput || !endInput) return;
-  const monday = getMondayOfWeek(new Date().toISOString().slice(0,10));
+  const monday = getMondayOfWeek(localDateStr(new Date()));
   const mondayDate = parseLocalDate(monday);
   const sunday = new Date(mondayDate); sunday.setDate(mondayDate.getDate() + 6);
   const fmt = (d) => { const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), dd=String(d.getDate()).padStart(2,'0'); return `${y}-${m}-${dd}`; };
@@ -3825,7 +3834,7 @@ function renderDailySnapshot() {
   const breakdownWrap = document.getElementById('snapshot-breakdown-wrap');
   const breakdownList = document.getElementById('snapshot-breakdown-list');
   if (!startInput || !loadsEl) return;
-  const today = new Date().toISOString().slice(0,10);
+  const today = localDateStr(new Date());
   if (!startInput.value) startInput.value = today;
   if (!endInput.value) endInput.value = startInput.value;
   const start = parseLocalDate(startInput.value);
@@ -3869,6 +3878,29 @@ function renderDailySnapshot() {
   eaMadeEl.textContent = fmt$(combined.eaMade);
   fscEl.textContent = fmt$(combined.fscTotal);
   if (emptyEl) emptyEl.style.display = combined.loads ? 'none' : 'block';
+  // Loads whose carrier has no FSC entered for their week quietly count as $0 FSC — say so out loud.
+  const _warnEl = document.getElementById('daily-snapshot-fsc-warn');
+  if (_warnEl) {
+    const miss = {};
+    rangeTickets.forEach(t => {
+      const gross = parseFloat(t.tons||0) * parseFloat(t.rate_direct||0);
+      const info = ticketFscInfo(t, gross);
+      if (!info.missing) return;
+      const car = detectCarrierAndOrigin(t).carrier;
+      const wk = getMondayOfWeek(t.date);
+      const key = car + '|' + wk;
+      miss[key] = miss[key] || { car, wk, n: 0 };
+      miss[key].n++;
+    });
+    const items = Object.values(miss);
+    if (items.length) {
+      const fmtWk = w => { const d = parseLocalDate(w); return d ? (d.getMonth()+1) + '/' + d.getDate() + '/' + d.getFullYear() : w; };
+      _warnEl.style.display = 'block';
+      _warnEl.innerHTML = '⚠ <b>No FSC entered</b> for: ' + items.map(x => x.car === 'Other / Unmatched'
+        ? `${x.n} load${x.n===1?'':'s'} whose carrier wasn't recognized (set it with the ticket\'s carrier button)`
+        : `${x.car}, week of ${fmtWk(x.wk)} (${x.n} load${x.n===1?'':'s'})`).join('; ') + '. Add it in Reports → Weekly FSC — the week date must be that Monday (or earlier).';
+    } else { _warnEl.style.display = 'none'; _warnEl.innerHTML = ''; }
+  }
 
   const fmtShort = (d) => d.toLocaleDateString('en-US', {month:'short', day:'numeric'});
   if (labelEl) {
@@ -4003,8 +4035,8 @@ function initTruckRevDates() {
   // to be run monthly — a full prior month or the month-to-date, not any one narrow week.
   const today = new Date();
   const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-  fromEl.value = monthStart.toISOString().slice(0,10);
-  toEl.value = today.toISOString().slice(0,10);
+  fromEl.value = localDateStr(monthStart);
+  toEl.value = localDateStr(today);
 }
 
 function monthLabelFor(dateStr) {
@@ -4695,7 +4727,7 @@ async function markOwnerDrawPaid(id) {
   const od = (DB.ownerDraws||[]).find(x => x.id === id);
   if (!od) return;
   od.status = 'paid';
-  od.paid_date = new Date().toISOString().slice(0,10);
+  od.paid_date = localDateStr(new Date());
   save(); renderAll();
   await gasPost({action: 'saveOwnerDraw', draw: od});
   showGlobalAlert(`✅ Marked paid — ${fmt$(od.amount)}`, 'ok');
@@ -4919,7 +4951,7 @@ function openTerminateDriverModal() {
   if (!name) return;
   _terminateDriverName = name;
   document.getElementById('terminate-driver-modal-sub').textContent = `This will move ${name} to the Terminated Drivers list.`;
-  document.getElementById('terminate-driver-date').value = new Date().toISOString().slice(0,10);
+  document.getElementById('terminate-driver-date').value = localDateStr(new Date());
   document.getElementById('terminate-driver-reason').value = '';
   document.getElementById('terminate-driver-modal').classList.add('open');
 }
@@ -5268,7 +5300,7 @@ let _convertingToSalary = false; // true when editSalaryPayout modal is being us
 
 function defaultLastWeekRange() {
   // Most recently completed Mon–Sun week, as a sensible default for a weekly salary run.
-  const todayMon = getMondayOfWeek(new Date().toISOString().slice(0,10));
+  const todayMon = getMondayOfWeek(localDateStr(new Date()));
   const thisMon = parseLocalDate(todayMon);
   const lastMon = new Date(thisMon); lastMon.setDate(thisMon.getDate() - 7);
   const lastSun = new Date(thisMon); lastSun.setDate(thisMon.getDate() - 1);
@@ -5309,7 +5341,7 @@ function generateSalaryPayout(driverName) {
   document.getElementById('salary-period-start').value = range.start;
   document.getElementById('salary-period-end').value = range.end;
   document.getElementById('salary-amount').value = parseFloat(d.weekly_salary||0).toFixed(2);
-  document.getElementById('salary-settlement-date').value = new Date().toISOString().slice(0,10);
+  document.getElementById('salary-settlement-date').value = localDateStr(new Date());
   document.getElementById('salary-bonus-toggle').checked = false;
   document.getElementById('salary-bonus-amt').value = 0;
   document.getElementById('salary-bonus-note').value = '';
@@ -5337,7 +5369,7 @@ function editSalaryPayout(id) {
   document.getElementById('salary-period-end').value = ds.period_end || '';
   const baseSalary = parseFloat(ds.total_amount||0) - parseFloat(ds.bonus_amount||0) + parseFloat(ds.misc_deduction_amount||0);
   document.getElementById('salary-amount').value = baseSalary.toFixed(2);
-  document.getElementById('salary-settlement-date').value = ds.settlement_date || new Date().toISOString().slice(0,10);
+  document.getElementById('salary-settlement-date').value = ds.settlement_date || localDateStr(new Date());
   const hasBonus = !!(ds.bonus_amount && parseFloat(ds.bonus_amount) !== 0);
   document.getElementById('salary-bonus-toggle').checked = hasBonus;
   document.getElementById('salary-bonus-amt').value = ds.bonus_amount || 0;
@@ -5371,7 +5403,7 @@ function convertSettlementToSalary(id) {
   // the per-load total is exactly the wrong number here, it's what we're replacing.
   const defaultSalary = d && d.weekly_salary ? parseFloat(d.weekly_salary) : 0;
   document.getElementById('salary-amount').value = defaultSalary.toFixed(2);
-  document.getElementById('salary-settlement-date').value = ds.settlement_date || new Date().toISOString().slice(0,10);
+  document.getElementById('salary-settlement-date').value = ds.settlement_date || localDateStr(new Date());
   document.getElementById('salary-bonus-toggle').checked = false;
   document.getElementById('salary-bonus-amt').value = 0;
   document.getElementById('salary-bonus-note').value = '';
@@ -5492,7 +5524,7 @@ function confirmMergeSelection() {
   document.getElementById('salary-period-end').value = mergedEnd || '';
   const defaultSalary = d && d.weekly_salary ? parseFloat(d.weekly_salary) : parseFloat(base.total_amount||0);
   document.getElementById('salary-amount').value = defaultSalary.toFixed(2);
-  document.getElementById('salary-settlement-date').value = base.settlement_date || new Date().toISOString().slice(0,10);
+  document.getElementById('salary-settlement-date').value = base.settlement_date || localDateStr(new Date());
   document.getElementById('salary-bonus-toggle').checked = false;
   document.getElementById('salary-bonus-amt').value = 0;
   document.getElementById('salary-bonus-note').value = '';
@@ -6035,7 +6067,7 @@ async function markDriverPayoutPaid(id) {
   const ds = (DB.driverSettlements||[]).find(x => x.id === id);
   if (!ds) return;
   ds.status = 'paid';
-  ds.paid_date = new Date().toISOString().slice(0,10);
+  ds.paid_date = localDateStr(new Date());
   save(); renderAll();
   await gasPost({action: 'saveDriverSettlement', driverSettlement: ds});
   showGlobalAlert(`✅ Marked paid — ${ds.driver} ${fmt$(ds.total_amount)}`, 'ok');
@@ -6254,7 +6286,7 @@ function renderFSCRateList() {
   // right now, which is exactly the mismatch this was showing (23% really active, but a
   // pre-entered future week's 22% displayed instead). This reuses the same lookup every load
   // actually gets priced with, so the summary can never disagree with real settlements.
-  const today = new Date().toISOString().slice(0,10);
+  const today = localDateStr(new Date());
   const allCarriers = [...new Set(rates.map(r => r.carrier || 'Amrize'))].sort();
   const currentByCarrier = allCarriers.map(c => ({ carrier: c, pct: getFSCPctForDate(today, c) })).filter(x => x.pct !== null);
   const _finSandNow = getFSCPctForDate(today, FINLEY_SAND_KEY);
@@ -6402,7 +6434,7 @@ function openFSCRateForm(id) {
   const r = id ? (DB.fscRates||[]).find(x => x.id === id) : null;
   document.getElementById('fsc-rate-modal-title').textContent = r ? '⛽ Edit Weekly FSC%' : '⛽ Add Weekly FSC%';
   const wsInput = document.getElementById('fsc-rate-week-start');
-  wsInput.value = r ? toDateInputValue(r.week_start) : toDateInputValue(getMondayOfWeek(new Date().toISOString()));
+  wsInput.value = r ? toDateInputValue(r.week_start) : toDateInputValue(getMondayOfWeek(localDateStr(new Date())));
   wsInput.dataset.editId = r ? r.id : '';
   populateFscCarrierSelect(r ? (r.carrier || 'Amrize') : '');
   document.getElementById('fsc-rate-pct').value = r ? r.fsc_pct : '';
@@ -6530,7 +6562,7 @@ async function saveFSCRateForm() {
   } else {
     DB.fscRates.push(rate);
   }
-  save(); renderFSCRateList();
+  save(); renderFSCRateList(); try { renderDash(); } catch(e) {}
   closeFSCRateModal();
   await gasPost({action: 'saveFSCRate', fscRate: rate});
   if (existingForWeek && existingForWeek.id !== rate.id) { await gasPost({action: 'deleteFSCRate', id: existingForWeek.id}); }
@@ -6546,14 +6578,23 @@ async function saveFinleyFscRates(weekStart, notes) {
   const had = (DB.fscRates||[]).find(x => getMondayOfWeek(x.week_start) === weekStart && (x.carrier||'Amrize') === FINLEY_CARRIER && x.id !== document.getElementById('fsc-rate-week-start').dataset.editId);
   if (had && !confirm(`There's already a Finley FSC for the week of ${weekStart} (rock $${parseFloat(had.fsc_pct).toFixed(2)}). Overwrite it?`)) return;
   const saved = [];
+  // Editing an entry and changing its week MOVES it (instead of leaving the old week behind).
+  const _editRow = (DB.fscRates||[]).find(x => x.id === document.getElementById('fsc-rate-week-start').dataset.editId);
+  const _oldWeek = _editRow ? getMondayOfWeek(_editRow.week_start) : null;
+  const _removed = [];
   for (const [carrier, amt] of [[FINLEY_CARRIER, rock], [FINLEY_SAND_KEY, sand]]) {
-    const ex = (DB.fscRates||[]).find(x => getMondayOfWeek(x.week_start) === weekStart && (x.carrier||'Amrize') === carrier);
+    let ex = (DB.fscRates||[]).find(x => getMondayOfWeek(x.week_start) === weekStart && (x.carrier||'Amrize') === carrier);
+    const oldEx = _oldWeek && _oldWeek !== weekStart ? (DB.fscRates||[]).find(x => getMondayOfWeek(x.week_start) === _oldWeek && (x.carrier||'Amrize') === carrier) : null;
+    if (oldEx && !ex) ex = oldEx;                       // move it
+    else if (oldEx && ex) _removed.push(oldEx.id);      // target week already had one: drop the old week's copy
     const rate = { id: ex ? ex.id : ('fsc_'+Date.now()+'_'+Math.random().toString(36).slice(2,6)), week_start: weekStart, carrier, fsc_pct: amt, notes };
     if (ex) DB.fscRates[DB.fscRates.findIndex(x => x.id === ex.id)] = rate; else DB.fscRates.push(rate);
     saved.push(rate);
   }
-  save(); renderFSCRateList(); closeFSCRateModal();
+  if (_removed.length) DB.fscRates = DB.fscRates.filter(x => !_removed.includes(x.id));
+  save(); renderFSCRateList(); try { renderDash(); } catch(e) {} closeFSCRateModal();
   for (const r of saved) await gasPost({action: 'saveFSCRate', fscRate: r});
+  for (const id of _removed) await gasPost({action: 'deleteFSCRate', id});
   showGlobalAlert(`✅ Finley FSC, week of ${weekStart}: rock $${rock.toFixed(2)} · sand $${sand.toFixed(2)} per load`, 'ok');
 }
 
@@ -6566,7 +6607,7 @@ async function deleteFSCRateForm() {
     ? (DB.fscRates||[]).filter(x => (x.carrier||'') === FINLEY_SAND_KEY && getMondayOfWeek(x.week_start) === getMondayOfWeek(_del.week_start)).map(x => x.id)
     : [];
   DB.fscRates = (DB.fscRates||[]).filter(x => x.id !== editId && !_alsoDel.includes(x.id));
-  save(); renderFSCRateList();
+  save(); renderFSCRateList(); try { renderDash(); } catch(e) {}
   closeFSCRateModal();
   await gasPost({action: 'deleteFSCRate', id: editId});
   for (const id of _alsoDel) await gasPost({action: 'deleteFSCRate', id});
@@ -7096,7 +7137,7 @@ async function confirmGenerateInvoice() {
     inv = {
       id: 'inv_' + Date.now() + '_' + Math.random().toString(36).slice(2,6),
       invoice_number: nextInvoiceNumberLocal(),
-      invoice_date: new Date().toISOString().slice(0,10),
+      invoice_date: localDateStr(new Date()),
       period_start: periodStart,
       period_end: periodEnd,
       ticket_ids: included.map(t => t.ticket),
@@ -7601,7 +7642,7 @@ function exportEALoadsReport() {
     t.rate_direct||'', t.tons||'', t.product_code||'', t.product||''
   ]));
   const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
-  const a = document.createElement('a'); a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv); a.download = 'EA_loads_report_' + new Date().toISOString().slice(0,10) + '.csv'; a.click();
+  const a = document.createElement('a'); a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv); a.download = 'EA_loads_report_' + localDateStr(new Date()) + '.csv'; a.click();
   const missing = sorted.filter(t => !t.customer_name && !t.product).length;
   if (missing > 0) showGlobalAlert(`⬇ Exported ${sorted.length} EA load(s) — ${missing} of them are missing Customer/Product data (scanned before this feature). Re-scan those to fill them in.`, 'ok');
   else showGlobalAlert(`⬇ Exported ${sorted.length} EA load(s).`, 'ok');
@@ -8000,7 +8041,7 @@ function exportCSV() {
   const rows = [['Ticket #','Date','Pickup','Deliver','My Tons','Settled Tons','Rate','Total','FSC','Status','Settlement','Check Date']];
   DB.tickets.forEach(t => { const s = DB.settlements.find(s => s.id === t.settlement_id); rows.push([t.ticket||'',t.date||'',t.pickup||'',t.deliver||'',t.tons||'',t.settled_tons||'',t.settled_rate||'',t.settled_total||'',t.settled_fsc||'',t.has_discrepancy?'Discrepancy':t.matched?'Matched':'Not settled',(s?s.company:'')||'',(s?s.check_date:'')||'']); });
   const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
-  const a = document.createElement('a'); a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv); a.download = 'loads_' + new Date().toISOString().slice(0,10) + '.csv'; a.click();
+  const a = document.createElement('a'); a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv); a.download = 'loads_' + localDateStr(new Date()) + '.csv'; a.click();
 }
 
 function showGlobalAlert(msg, type) {
@@ -8237,7 +8278,7 @@ function exportSettlementCSV() {
   const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
-  a.download = 'settlements_' + new Date().toISOString().slice(0,10) + '.csv';
+  a.download = 'settlements_' + localDateStr(new Date()) + '.csv';
   a.click();
   showGlobalAlert('✅ Settlement summary exported!', 'ok');
 }
@@ -8270,7 +8311,7 @@ function exportWeeklyCSV() {
   const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
-  a.download = 'weekly_breakdown_' + new Date().toISOString().slice(0,10) + '.csv';
+  a.download = 'weekly_breakdown_' + localDateStr(new Date()) + '.csv';
   a.click();
   showGlobalAlert('✅ Weekly breakdown exported!', 'ok');
 }
