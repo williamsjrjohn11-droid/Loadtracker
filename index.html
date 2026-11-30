@@ -7145,8 +7145,8 @@ async function confirmGenerateInvoice() {
   } else {
     inv = {
       id: 'inv_' + Date.now() + '_' + Math.random().toString(36).slice(2,6),
-      invoice_number: nextInvoiceNumberLocal(),
-      invoice_date: localDateStr(new Date()),
+      invoice_number: isFinleyBill(billTo) ? finInvoiceNumber(finInvoiceDateFor(included)) : nextInvoiceNumberLocal(),
+      invoice_date: isFinleyBill(billTo) ? finInvoiceDateFor(included) : localDateStr(new Date()),
       period_start: periodStart,
       period_end: periodEnd,
       ticket_ids: included.map(t => t.ticket),
@@ -7212,6 +7212,12 @@ function exportInvoicePreviewExcel() {
   const billTo = customerFilter !== '__all__' ? customerFilter : (s.billToName || 'Amrize');
   const dates = included.map(t => cleanDate(t.date)).filter(Boolean);
   const periodLabel = dates.length ? `${dates.reduce((a,b)=>new Date(a)<new Date(b)?a:b)} to ${dates.reduce((a,b)=>new Date(a)>new Date(b)?a:b)}` : '';
+  if (isFinleyBill(billTo)) {
+    const fd = finInvoiceDateFor(included);
+    XLSX.writeFile(finInvoiceWorkbook((s.fromName||'Earth Angels Express') + ' LLC.', fd, finInvoiceNumber(fd), included, fscByTicket), `Finley_Invoice_Draft_${finInvoiceNumber(fd)}.xlsx`);
+    showGlobalAlert(`⬇ Exported ${included.length} load(s).`, 'ok');
+    return;
+  }
   const aoa = buildInvoiceExcelRows(included, fscByTicket, billTo, periodLabel);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Invoice');
@@ -7227,6 +7233,11 @@ function exportInvoiceExcel(id) {
   let fscByTicket = {};
   try { fscByTicket = typeof inv.fsc_details === 'string' ? JSON.parse(inv.fsc_details||'{}') : (inv.fsc_details||{}); } catch(e) { fscByTicket = {}; }
   const periodLabel = `${inv.period_start||'?'} to ${inv.period_end||'?'}`;
+  if (isFinleyBill(inv.bill_to)) {
+    XLSX.writeFile(finInvoiceWorkbook((loadInvoiceSettings().fromName||'Earth Angels Express') + ' LLC.', inv.invoice_date, inv.invoice_number, rows, fscByTicket), `Finley_Invoice_${inv.invoice_number}.xlsx`);
+    showGlobalAlert(`⬇ Exported ${inv.invoice_number}.`, 'ok');
+    return;
+  }
   const aoa = buildInvoiceExcelRows(rows, fscByTicket, inv.bill_to||'Amrize', periodLabel);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Invoice');
@@ -7528,6 +7539,112 @@ function printDriverSettlement(id) {
   renderDriverSettlementDoc(ds, false);
 }
 
+
+// ─── FINLEY INVOICE FORMAT ──────────────────────────────────────────────────
+// Finley is billed on its own sheet: Date | Source | Plant | Material | Ticket # | Tons | Rate |
+// Haul Total | FSC, then Haul Total / Haul FSC / Total. Invoice # is the invoice date as MMDDYYYY
+// and the invoice date is the Sunday before the week's Monday (matches the Master spreadsheet).
+function isFinleyBill(b) { return canonCarrier(b) === FINLEY_CARRIER; }
+function fin2(n) { return String(n).padStart(2, '0'); }
+function finDateMDY(dateStr) {
+  const d = parseLocalDate(dateStr);
+  if (!d || isNaN(d)) return '';
+  return fin2(d.getMonth()+1) + '/' + fin2(d.getDate()) + '/' + String(d.getFullYear()).slice(2);
+}
+function finInvoiceDateFor(rows) {
+  const mons = rows.map(t => getMondayOfWeek(t.date)).filter(Boolean).sort();
+  if (!mons.length) return localDateStr(new Date());
+  const d = parseLocalDate(mons[0]); d.setDate(d.getDate() - 1);
+  return localDateStr(d);
+}
+function finInvoiceNumber(dateStr) {
+  const d = parseLocalDate(dateStr);
+  if (!d || isNaN(d)) return '';
+  const base = fin2(d.getMonth()+1) + fin2(d.getDate()) + d.getFullYear();
+  let num = base, n = 2;
+  const used = new Set((DB.eaInvoices||[]).map(i => String(i.invoice_number)));
+  while (used.has(num)) num = base + '-' + (n++);
+  return num;
+}
+function finSource(t) {
+  const p = String(t.pickup||'') + ' ' + String(t.origin_hint||'');
+  if (/dolese/i.test(p)) return 'Dolese';
+  if (/island|united/i.test(p)) return 'United';
+  return String(t.pickup||'').trim().split(/[\s,\-]+/)[0] || '';
+}
+function finPlant(t) {
+  const d = String(t.deliver||'').replace(/\b(TX|Plant)\b/gi, '').replace(/\s+/g, ' ').trim();
+  return d || 'Melissa';
+}
+function finInvoiceLines(rows, fscByTicket) {
+  return rows.map(t => {
+    const tons = parseFloat(t.tons||0), rate = parseFloat(t.rate_direct||0);
+    const f = (fscByTicket||{})[t.ticket];
+    return { date: finDateMDY(t.date), source: finSource(t), plant: finPlant(t),
+      material: finleyKind(t) === 'sand' ? 'Sand' : 'Rock', ticket: t.ticket||'',
+      tons, rate, haul: round2(tons*rate), fsc: f && f.amt !== undefined ? round2(f.amt) : 0 };
+  });
+}
+function finInvoiceWorkbook(name, invDate, invNum, rows, fscByTicket) {
+  const lines = finInvoiceLines(rows, fscByTicket);
+  const aoa = [[name], ['Invoice Date', finDateMDY(invDate)], ['Invoice #', invNum], [],
+    ['Date','Source','Plant','Material','Ticket #','Tons','Rate','Haul Total','FSC']];
+  lines.forEach(l => aoa.push([l.date, l.source, l.plant, l.material, /^\d+$/.test(l.ticket) ? Number(l.ticket) : l.ticket, l.tons, l.rate, l.haul, l.fsc]));
+  const first = 6, last = 5 + lines.length;
+  const totR = last + 2;
+  aoa.push([]);
+  aoa.push(['','','','','','','Haul Total', round2(lines.reduce((a,l)=>a+l.haul,0))]);
+  aoa.push(['','','','','','','Haul FSC', round2(lines.reduce((a,l)=>a+l.fsc,0))]);
+  aoa.push([]);
+  aoa.push(['','','','','','','Total', round2(lines.reduce((a,l)=>a+l.haul+l.fsc,0))]);
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  lines.forEach((l, i) => { const r = first + i; ws['H'+r] = { t:'n', f:`F${r}*G${r}`, v:l.haul }; });
+  ws['H'+totR]     = { t:'n', f:`SUM(H${first}:H${last})`, v:aoa[totR-1][7] };
+  ws['H'+(totR+1)] = { t:'n', f:`SUM(I${first}:I${last})`, v:aoa[totR][7] };
+  ws['H'+(totR+3)] = { t:'n', f:`SUM(H${totR}:H${totR+2})`, v:aoa[totR+2][7] };
+  ws['!cols'] = [12,10,12,10,14,9,8,13,9].map(w => ({ wch: w }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Invoice');
+  return wb;
+}
+function printFinleyInvoice(inv, rows, details) {
+  const s = loadInvoiceSettings();
+  const fmt = (n) => '$'+parseFloat(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const lines = finInvoiceLines(rows, details);
+  const haul = lines.reduce((a,l)=>a+l.haul,0), fsc = lines.reduce((a,l)=>a+l.fsc,0);
+  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Invoice ${inv.invoice_number}</title>
+<style>
+@page{margin:16mm;}
+body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:13px;margin:0;padding:24px;max-width:900px;margin:0 auto;box-sizing:border-box;}
+.head{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #f5a623;padding-bottom:12px;margin-bottom:16px;}
+.head img{height:56px;} .co{font-size:22px;font-weight:800;}
+.meta div{font-size:13px;line-height:1.7;} .meta b{display:inline-block;width:100px;}
+table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px;}
+th{text-align:left;padding:7px 6px;font-size:11px;background:#f3f4f6;border-bottom:2px solid #111;}
+td{padding:6px;border-bottom:1px solid #e5e7eb;} .r{text-align:right;}
+.tot td{border:none;font-size:14px;font-weight:700;padding:4px 6px;} .grand td{font-size:16px;font-weight:800;border-top:2px solid #111;}
+@media print{.no-print{display:none;} table{font-size:10.5px;}}
+@media(max-width:480px){body{padding:12px;} table{font-size:10px;} th,td{padding:4px 3px;}}
+</style></head><body>
+<div class="head"><div style="display:flex;align-items:center;gap:12px;"><img src="data:image/png;base64,${EA_LOGO_B64}" alt=""><div class="co">${s.fromName||'Earth Angels Express'} LLC.</div></div>
+<div class="meta"><div><b>Invoice Date</b>${finDateMDY(inv.invoice_date)}</div><div><b>Invoice #</b>${inv.invoice_number}</div></div></div>
+<div style="overflow-x:auto;"><table>
+<thead><tr><th>Date</th><th>Source</th><th>Plant</th><th>Material</th><th>Ticket #</th><th class="r">Tons</th><th class="r">Rate</th><th class="r">Haul Total</th><th class="r">FSC</th></tr></thead>
+<tbody>${lines.map(l => `<tr><td>${l.date}</td><td>${l.source}</td><td>${l.plant}</td><td>${l.material}</td><td>${l.ticket}</td><td class="r">${l.tons.toFixed(2)}</td><td class="r">${fmt(l.rate)}</td><td class="r">${fmt(l.haul)}</td><td class="r">${fmt(l.fsc)}</td></tr>`).join('')}</tbody>
+</table></div>
+<table style="width:340px;margin-left:auto;margin-top:14px;"><tbody>
+<tr class="tot"><td>Haul Total</td><td class="r">${fmt(haul)}</td></tr>
+<tr class="tot"><td>Haul FSC</td><td class="r">${fmt(fsc)}</td></tr>
+<tr class="tot grand"><td>Total</td><td class="r">${fmt(haul+fsc)}</td></tr></tbody></table>
+<div class="no-print" style="display:flex;justify-content:center;gap:10px;margin-top:24px;">
+<button onclick="window.print()" style="background:#f5a623;border:none;border-radius:6px;padding:10px 22px;font-weight:700;cursor:pointer;">🖨️ Print / Save PDF</button>
+<button onclick="window.close()" style="background:#eee;color:#111;border:1px solid #ccc;border-radius:6px;padding:10px 22px;font-weight:700;cursor:pointer;">✕ Close</button></div>
+</body></html>`;
+  const w = window.open('', '_blank');
+  if (w) { w.document.write(html); w.document.close(); w.focus(); setTimeout(() => { w.print(); }, 300); }
+  else showGlobalAlert('Pop-up blocked — allow pop-ups for this site to print.', 'err');
+}
+
 function printEAInvoice(id) {
   const inv = (DB.eaInvoices||[]).find(x => x.id === id);
   if (!inv) return;
@@ -7538,6 +7655,7 @@ function printEAInvoice(id) {
   let invFscDetails = {};
   try { invFscDetails = typeof inv.fsc_details === 'string' ? JSON.parse(inv.fsc_details||'{}') : (inv.fsc_details||{}); } catch(e) { invFscDetails = {}; }
   const invFscTotal = parseFloat(inv.fsc_amt||0);
+  if (isFinleyBill(inv.bill_to)) { printFinleyInvoice(inv, rows, invFscDetails); return; }
 
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Invoice ${inv.invoice_number}</title>
 <style>
