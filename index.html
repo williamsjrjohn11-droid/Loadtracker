@@ -1813,7 +1813,7 @@ function initReconDates() {
   }
   const carrierEl = document.getElementById('recon-carrier');
   if (carrierEl && !carrierEl.options.length) {
-    const known = [...new Set(['Amrize', 'Preferred Materials', FINLEY_CARRIER, ...(DB.tickets||[]).map(t => t.carrier_override).filter(Boolean)])].sort();
+    const known = [...new Set(['Amrize', 'Preferred Materials', FINLEY_CARRIER, ...(DB.tickets||[]).map(t => canonCarrier(t.carrier_override)).filter(Boolean)])].sort();
     carrierEl.innerHTML = '<option value="">All Carriers</option>' + known.map(c => `<option value="${c}">${c}</option>`).join('');
   }
 }
@@ -3403,7 +3403,7 @@ function getFSCPctForDate(dateStr, carrier) {
   // before multi-carrier support was added, so this keeps all prior behavior unchanged.
   const targetCarrier = carrier || 'Amrize';
   const sorted = [...DB.fscRates]
-    .filter(r => (r.carrier || 'Amrize') === targetCarrier)
+    .filter(r => canonCarrier(r.carrier || 'Amrize') === canonCarrier(targetCarrier))
     .map(r => ({...r, _mondayNorm: getMondayOfWeek(r.week_start)}))
     .filter(r => r._mondayNorm)
     .sort((a,b) => parseLocalDate(b._mondayNorm) - parseLocalDate(a._mondayNorm));
@@ -3419,6 +3419,13 @@ function getFSCPctForDate(dateStr, carrier) {
 const FINLEY_CARRIER = 'Finley Redimix';
 const FINLEY_SAND_KEY = 'Finley Redimix|sand';
 const FIN_ORIGIN = 'Finley: Dolese';
+// Any hand-typed spelling of the customer ("Finley Redi Mix", "finley redimix llc", "Finley") is the same
+// customer. Names containing "|" are the internal sand-FSC key and are left alone.
+function canonCarrier(c) {
+  c = String(c || '');
+  if (c.indexOf('|') >= 0) return c;
+  return /^\s*finley\b/i.test(c) ? FINLEY_CARRIER : c;
+}
 function finleyKind(t) {
   const p = String((t && t.product) || '') + ' ' + String((t && t.material) || '');
   if (/\[sand\]/i.test(p)) return 'sand';
@@ -3893,12 +3900,14 @@ function renderDailySnapshot() {
       miss[key].n++;
     });
     const items = Object.values(miss);
-    if (items.length) {
+    const blankFin = rangeTickets.filter(t => detectCarrierAndOrigin(t).carrier === FINLEY_CARRIER && !String(t.product||'').trim() && !String(t.material||'').trim()).length;
+    const blankMsg = blankFin ? `<div style="margin-top:${items.length?'6':'0'}px;">ℹ <b>${blankFin}</b> Finley load${blankFin===1?'':'s'} ha${blankFin===1?'s':'ve'} no product saved, so ${blankFin===1?'it is':'they are'} counted as <b>rock</b>. If any are sand, rescan or fix the product so they get the sand FSC.</div>` : '';
+    if (items.length || blankFin) {
       const fmtWk = w => { const d = parseLocalDate(w); return d ? (d.getMonth()+1) + '/' + d.getDate() + '/' + d.getFullYear() : w; };
       _warnEl.style.display = 'block';
-      _warnEl.innerHTML = '⚠ <b>No FSC entered</b> for: ' + items.map(x => x.car === 'Other / Unmatched'
+      _warnEl.innerHTML = (items.length ? '⚠ <b>No FSC entered</b> for: ' + items.map(x => x.car === 'Other / Unmatched'
         ? `${x.n} load${x.n===1?'':'s'} whose carrier wasn't recognized (set it with the ticket\'s carrier button)`
-        : `${x.car}, week of ${fmtWk(x.wk)} (${x.n} load${x.n===1?'':'s'})`).join('; ') + '. Add it in Reports → Weekly FSC — the week date must be that Monday (or earlier).';
+        : `${x.car}, week of ${fmtWk(x.wk)} (${x.n} load${x.n===1?'':'s'})`).join('; ') + '. Add it in Reports → Weekly FSC — the week date must be that Monday (or earlier).' : '') + blankMsg;
     } else { _warnEl.style.display = 'none'; _warnEl.innerHTML = ''; }
   }
 
@@ -6936,7 +6945,7 @@ function openInvoiceGenerator() {
 function populateInvoiceCustomerFilter(selectValue) {
   const el = document.getElementById('inv-customer-filter');
   if (!el) return;
-  const known = [...new Set(['Amrize', 'Preferred Materials', FINLEY_CARRIER, ...(DB.tickets||[]).map(t => t.carrier_override).filter(Boolean)])].sort();
+  const known = [...new Set(['Amrize', 'Preferred Materials', FINLEY_CARRIER, ...(DB.tickets||[]).map(t => canonCarrier(t.carrier_override)).filter(Boolean)])].sort();
   el.innerHTML = '<option value="__all__">All Customers</option>' + known.map(c => `<option value="${c.replace(/"/g,'&quot;')}">${c}</option>`).join('');
   el.value = known.includes(selectValue) ? selectValue : '__all__';
 }
@@ -7691,6 +7700,7 @@ function detectCarrierAndOrigin(t) {
     // A Lattimore ticket someone manually set to Amrize keeps the same 'Lattimore: LMC' origin as
     // the auto-detected ones, so reports group them together instead of splitting them.
     if (t.carrier_override === 'Amrize' && /lattimore|\blmc\b/i.test(String(t.origin_hint || t.pickup || ''))) return { carrier: 'Amrize', origin: 'Lattimore: LMC' };
+    if (canonCarrier(t.carrier_override) === FINLEY_CARRIER) return { carrier: FINLEY_CARRIER, origin: FIN_ORIGIN };
     return { carrier: t.carrier_override, origin: `${t.carrier_override}: ${t.pickup || 'manually assigned'}` };
   }
   // Check origin_hint first (the field the AI extracts specifically for this), but fall back
@@ -8672,7 +8682,7 @@ function editTicketCarrier(ticketNum) {
   document.getElementById('ticket-carrier-modal-sub').textContent = `Ticket ${ticketNum} — auto-detected as: ${autoDetected}`;
   // Suggest every carrier already in use (built-ins plus anything typed in before) so this
   // stays useful as more customers get added, without needing a code change each time.
-  const known = [...new Set(['Amrize', 'Preferred Materials', FINLEY_CARRIER, ...(DB.tickets||[]).map(t => t.carrier_override).filter(Boolean)])].sort();
+  const known = [...new Set(['Amrize', 'Preferred Materials', FINLEY_CARRIER, ...(DB.tickets||[]).map(t => canonCarrier(t.carrier_override)).filter(Boolean)])].sort();
   const select = document.getElementById('ticket-carrier-select');
   const current = ticket.carrier_override || '';
   select.innerHTML = `<option value="">— Auto-detect (clear override) —</option>`
@@ -8699,7 +8709,7 @@ function saveTicketCarrierModal() {
   if (!ticket) { closeTicketCarrierModal(); return; }
   let value = document.getElementById('ticket-carrier-select').value;
   if (value === '__new__') value = document.getElementById('ticket-carrier-custom').value.trim();
-  ticket.carrier_override = value;
+  ticket.carrier_override = canonCarrier(value);
   closeTicketCarrierModal();
   save(); renderAll();
   // Push directly rather than via pushToCloud — that helper can skip an already-cloud-synced,
