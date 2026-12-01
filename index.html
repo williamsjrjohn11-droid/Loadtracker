@@ -7698,8 +7698,8 @@ function renderCustomDocs() {
     </div></div>`;
   }).join('');
 }
-function printCustomDoc(id) {
-  const d = cdLoad().find(x => x.id === id);
+function printCustomDoc(id, previewDoc) {
+  const d = previewDoc || cdLoad().find(x => x.id === id);
   if (!d) return;
   const s = loadInvoiceSettings();
   const c = cdCalc(d), T = CDOC_TYPES[d.type];
@@ -7727,6 +7727,7 @@ td{padding:8px;border-bottom:1px solid #eee;vertical-align:top;} .r{text-align:r
 @media print{.no-print{display:none;} table{font-size:10.5px;} th,td{padding:5px 4px;}}
 @media(max-width:480px){body{padding:14px;} .header{flex-direction:column;gap:10px;} .meta{text-align:left;} .parties{flex-direction:column;gap:12px;} .box{width:100%;} table{font-size:10.5px;} th,td{padding:5px 4px;}}
 </style></head><body>
+${previewDoc ? '<div class="no-print" style="background:#fef9c3;border:1px solid #fbbf24;color:#92400e;text-align:center;font-weight:700;padding:8px;border-radius:6px;margin-bottom:16px;font-size:12px;">PREVIEW ONLY — not saved yet</div>' : ''}
 <div class="header">
   <div class="logo"><img src="data:image/png;base64,${EA_LOGO_B64}" alt=""><div><div class="logo-title">${cdEsc(s.fromName||'Earth Angels Express')} LLC</div><div class="logo-sub">${cdEsc([s.fromAddress, s.fromPhone, s.fromEmail].filter(Boolean).join(' · '))}</div></div></div>
   <div class="meta"><div class="doc-name">${d.type === 'quote' ? 'Quote' : T.label}</div><div><b>№</b> ${cdEsc(d.number)}</div><div><b>Date:</b> ${dm(d.date)}</div>
@@ -7754,8 +7755,17 @@ ${d.notes ? `<div class="notes"><b>Notes</b>\n${cdEsc(d.notes)}</div>` : ''}
 <button onclick="window.close()" style="background:#eee;color:#111;border:1px solid #ccc;border-radius:6px;padding:10px 22px;font-weight:700;cursor:pointer;">✕ Close</button></div>
 </body></html>`;
   const w = window.open('', '_blank');
-  if (w) { w.document.write(html); w.document.close(); w.focus(); setTimeout(() => { w.print(); }, 300); }
+  if (w) { w.document.write(html); w.document.close(); w.focus(); if (!previewDoc) setTimeout(() => { w.print(); }, 300); }
   else showGlobalAlert('Pop-up blocked — allow pop-ups for this site to print.', 'err');
+}
+// Shows the document exactly as it will print, from what's on the form right now — nothing is saved.
+function previewCustomDoc() {
+  const d = cdFormData();
+  if (!d.items.length) { showGlobalAlert('⚠ Add at least one line item to preview.', 'err'); return; }
+  if (!d.billName) d.billName = '(customer name)';
+  const existing = _cdEditingId ? cdLoad().find(x => x.id === _cdEditingId) : null;
+  d.number = existing && existing.type === d.type ? existing.number : cdNextNumber(d.type);
+  printCustomDoc(null, d);
 }
 
 // ─── FINLEY INVOICE FORMAT ──────────────────────────────────────────────────
@@ -9788,6 +9798,7 @@ if ('serviceWorker' in navigator) {
     </div>
     <div class="invoice-field"><label>Notes (optional)</label><input type="text" id="cd-notes" placeholder="Payment terms, thank-you message, etc."></div>
     <div id="cd-totals" style="font-size:13px;margin-bottom:12px;"></div>
+    <button class="btn btn-full" style="background:var(--surface2);border:1px solid var(--border2);margin-bottom:8px;" onclick="previewCustomDoc()">👁 Print Preview</button>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <button class="btn" style="flex:1 1 0;min-width:0;justify-content:center;" onclick="closeCustomDocForm()">Cancel</button>
       <button class="btn" style="flex:1 1 0;min-width:0;justify-content:center;background:var(--surface2);border:1px solid var(--border2);" onclick="saveCustomDoc(false)">💾 Save</button>
