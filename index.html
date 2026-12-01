@@ -183,13 +183,15 @@ textarea:focus,input:focus{outline:none;border-color:var(--accent);}
 .driver-field input{width:100%;box-sizing:border-box;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:9px 10px;font-size:14px;font-family:'Barlow',sans-serif;}
 .driver-field-check{display:flex;align-items:center;gap:8px;margin-bottom:12px;}
 #driver-modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:6px;}
-#invoice-settings-modal,#invoice-preview-modal,#fsc-rate-modal,#fsc-import-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;align-items:center;justify-content:center;padding:16px;}
-#invoice-settings-modal.open,#invoice-preview-modal.open,#fsc-rate-modal.open,#fsc-import-modal.open{display:flex;}
+#cdoc-modal,#invoice-settings-modal,#invoice-preview-modal,#fsc-rate-modal,#fsc-import-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;align-items:center;justify-content:center;padding:16px;}
+#cdoc-modal.open,#invoice-settings-modal.open,#invoice-preview-modal.open,#fsc-rate-modal.open,#fsc-import-modal.open{display:flex;}
 #invoice-settings-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:420px;max-height:85vh;overflow-y:auto;}
 #fsc-rate-modal-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:420px;max-height:85vh;overflow-y:auto;}
 #fsc-import-modal-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:520px;max-height:85vh;overflow-y:auto;}
 .fsc-import-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid var(--border);font-size:13px;}
 .fsc-import-row:last-child{border-bottom:none;}
+#cdoc-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:560px;max-height:90vh;overflow-y:auto;}
+#cdoc-box select,#cdoc-box input[type=date]{font-family:'Barlow',sans-serif;}
 #invoice-preview-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:640px;max-height:85vh;display:flex;flex-direction:column;}
 .invoice-modal-title{font-family:'Barlow Condensed',sans-serif;font-size:18px;font-weight:700;margin-bottom:14px;}
 .invoice-field{margin-bottom:12px;}
@@ -725,6 +727,20 @@ textarea:focus,input:focus{outline:none;border-color:var(--accent);}
       </div>
       <button class="btn btn-green btn-full" onclick="openInvoiceGenerator()">➕ Generate New Invoice</button>
       <div id="invoice-history-list" style="margin-top:14px;"><div class="empty"><span class="empty-icon">🧾</span>No invoices generated yet</div></div>
+    </div>
+
+    <!-- Invoice / Receipt / Quote Maker -->
+    <div class="card">
+      <div class="card-title">📄 Invoice / Receipt / Quote Maker</div>
+      <div style="font-size:12px;color:var(--text2);line-height:1.6;margin:10px 0 12px;">
+        Make an invoice, receipt or quote for anything you fulfill — type your own description, quantity and price, with optional discount and tax. Uses your logo and company info.
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-green" style="flex:1 1 0;min-width:90px;justify-content:center;" onclick="openCustomDocForm('invoice')">➕ Invoice</button>
+        <button class="btn" style="flex:1 1 0;min-width:90px;justify-content:center;background:var(--surface2);border:1px solid var(--border2);" onclick="openCustomDocForm('receipt')">➕ Receipt</button>
+        <button class="btn" style="flex:1 1 0;min-width:90px;justify-content:center;background:var(--surface2);border:1px solid var(--border2);" onclick="openCustomDocForm('quote')">➕ Quote</button>
+      </div>
+      <div id="cdoc-list" style="margin-top:14px;"></div>
     </div>
 
     <!-- Weekly Fuel Surcharge (FSC) rates -->
@@ -7246,6 +7262,7 @@ function exportInvoiceExcel(id) {
 }
 
 function renderInvoiceHistory() {
+  try { renderCustomDocs(); } catch(e) {}
   const el = document.getElementById('invoice-history-list');
   if (!el) return;
   const hist = [...(DB.eaInvoices||[])].sort((a,b) => new Date(b.created_at||0) - new Date(a.created_at||0));
@@ -7540,6 +7557,201 @@ function printDriverSettlement(id) {
   renderDriverSettlementDoc(ds, false);
 }
 
+
+// ─── CUSTOM INVOICE / RECEIPT / QUOTE MAKER ────────────────────────────────
+// For anything EA fulfills that isn't a load ticket: type a description, quantity and price per line,
+// optional discount and tax, and print one clean document with the EA logo. Kept in this browser's
+// own storage (separate from the load data), so it never affects tickets, payouts or syncing.
+const CDOC_KEY = 'lt_custom_docs_v1';
+const CDOC_TYPES = {
+  invoice: { label: 'Invoice', prefix: 'INV', total: 'AMOUNT DUE' },
+  receipt: { label: 'Receipt', prefix: 'RCT', total: 'AMOUNT PAID' },
+  quote:   { label: 'Quote / Estimate', prefix: 'QTE', total: 'ESTIMATE TOTAL' }
+};
+let _cdItems = [], _cdEditingId = null;
+function cdLoad() { try { const a = JSON.parse(localStorage.getItem(CDOC_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch(e) { return []; } }
+function cdSave(arr) { try { localStorage.setItem(CDOC_KEY, JSON.stringify(arr)); } catch(e) { showGlobalAlert('⚠ Could not save — phone storage may be full.', 'err'); } }
+function cdEsc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function cdMoney(n) { return '$' + (parseFloat(n)||0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function cdNextNumber(type) {
+  const pre = CDOC_TYPES[type].prefix;
+  let maxN = 0;
+  cdLoad().filter(d => d.type === type).forEach(d => { const m = String(d.number||'').match(/(\d+)\s*$/); if (m) maxN = Math.max(maxN, parseInt(m[1], 10)); });
+  return pre + '-' + String(maxN + 1).padStart(4, '0');
+}
+function cdCalc(d) {
+  const sub = (d.items||[]).reduce((a, it) => a + (parseFloat(it.qty)||0) * (parseFloat(it.price)||0), 0);
+  const dv = parseFloat(d.discVal)||0;
+  const disc = Math.min(sub, d.discType === 'amt' ? dv : sub * dv / 100);
+  const taxable = sub - disc;
+  const tax = taxable * (parseFloat(d.taxPct)||0) / 100;
+  return { sub, disc, tax, total: taxable + tax };
+}
+function cdTypeChanged() {
+  const t = document.getElementById('cd-type').value;
+  document.getElementById('cd-due-wrap').style.display = t === 'receipt' ? 'none' : '';
+  document.getElementById('cd-due-label').textContent = t === 'quote' ? 'Valid Until (optional)' : 'Due Date (optional)';
+  document.getElementById('cd-paid-wrap').style.display = t === 'receipt' ? 'grid' : 'none';
+  document.getElementById('cdoc-title').textContent = (_cdEditingId ? '✏️ Edit ' : '➕ New ') + CDOC_TYPES[t].label;
+}
+function cdRenderItems() {
+  document.getElementById('cd-items').innerHTML = _cdItems.map((it, i) => `<div style="border:1px solid var(--border);border-radius:8px;padding:8px;margin-bottom:8px;background:var(--bg);">
+    <textarea rows="2" placeholder="Description (what you fulfilled)" oninput="cdItemEdit(${i},'desc',this.value)" style="width:100%;box-sizing:border-box;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px;font-size:14px;font-family:'Barlow',sans-serif;resize:vertical;">${cdEsc(it.desc)}</textarea>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:6px;">
+      <input type="number" step="any" inputmode="decimal" placeholder="Qty" value="${cdEsc(it.qty)}" oninput="cdItemEdit(${i},'qty',this.value)" style="width:30%;min-width:0;box-sizing:border-box;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px;font-size:14px;">
+      <span style="color:var(--text3);">×</span>
+      <input type="number" step="any" inputmode="decimal" placeholder="Price $" value="${cdEsc(it.price)}" oninput="cdItemEdit(${i},'price',this.value)" style="width:34%;min-width:0;box-sizing:border-box;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px;font-size:14px;">
+      <strong id="cd-line-${i}" style="flex:1;text-align:right;font-size:13px;">$0.00</strong>
+      <button class="btn btn-sm" style="background:transparent;border:1px solid var(--border2);padding:4px 8px;" onclick="cdRemoveItem(${i})" title="Remove line">✕</button>
+    </div></div>`).join('');
+  cdUpdateTotals();
+}
+function cdItemEdit(i, k, v) { _cdItems[i][k] = v; cdUpdateTotals(); }
+function cdAddItem() { _cdItems.push({ desc: '', qty: 1, price: '' }); cdRenderItems(); }
+function cdRemoveItem(i) { _cdItems.splice(i, 1); if (!_cdItems.length) _cdItems.push({ desc: '', qty: 1, price: '' }); cdRenderItems(); }
+function cdFormData() {
+  const g = id => document.getElementById(id).value;
+  const type = g('cd-type');
+  return {
+    type, billName: g('cd-bill-name').trim(), billAddr: g('cd-bill-addr').trim(), billContact: g('cd-bill-contact').trim(),
+    date: g('cd-date'), due: type === 'receipt' ? '' : g('cd-due'), paidDate: type === 'receipt' ? g('cd-paid-date') : '', payMethod: type === 'receipt' ? g('cd-pay-method').trim() : '',
+    items: _cdItems.map(it => ({ desc: String(it.desc||'').trim(), qty: it.qty, price: it.price })).filter(it => it.desc || (parseFloat(it.price)||0)),
+    taxPct: g('cd-tax'), discType: g('cd-disc-type'), discVal: g('cd-disc'), notes: g('cd-notes').trim()
+  };
+}
+function cdUpdateTotals() {
+  _cdItems.forEach((it, i) => { const el = document.getElementById('cd-line-' + i); if (el) el.textContent = cdMoney((parseFloat(it.qty)||0) * (parseFloat(it.price)||0)); });
+  const d = cdFormData(); d.items = _cdItems;
+  const c = cdCalc(d);
+  document.getElementById('cd-totals').innerHTML =
+    `<div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>${cdMoney(c.sub)}</span></div>` +
+    (c.disc ? `<div style="display:flex;justify-content:space-between;color:var(--amber);"><span>Discount</span><span>−${cdMoney(c.disc)}</span></div>` : '') +
+    (c.tax ? `<div style="display:flex;justify-content:space-between;"><span>Tax (${parseFloat(d.taxPct)||0}%)</span><span>${cdMoney(c.tax)}</span></div>` : '') +
+    `<div style="display:flex;justify-content:space-between;font-weight:800;font-size:17px;margin-top:4px;color:var(--green);"><span>${CDOC_TYPES[d.type].total}</span><span>${cdMoney(c.total)}</span></div>`;
+}
+function openCustomDocForm(type, id, seed) {
+  _cdEditingId = id || null;
+  const d = id ? cdLoad().find(x => x.id === id) : (seed || null);
+  const set = (k, v) => { document.getElementById(k).value = v == null ? '' : v; };
+  set('cd-type', d ? d.type : (type || 'invoice'));
+  set('cd-bill-name', d ? d.billName : ''); set('cd-bill-addr', d ? d.billAddr : ''); set('cd-bill-contact', d ? d.billContact : '');
+  set('cd-date', d && d.date ? d.date : localDateStr(new Date())); set('cd-due', d ? d.due : '');
+  set('cd-paid-date', d && d.paidDate ? d.paidDate : localDateStr(new Date())); set('cd-pay-method', d ? d.payMethod : '');
+  set('cd-tax', d ? d.taxPct : ''); set('cd-disc-type', d ? d.discType : 'pct'); set('cd-disc', d ? d.discVal : ''); set('cd-notes', d ? d.notes : '');
+  _cdItems = d && d.items && d.items.length ? d.items.map(x => ({ ...x })) : [{ desc: '', qty: 1, price: '' }];
+  cdTypeChanged(); cdRenderItems();
+  document.getElementById('cdoc-modal').classList.add('open');
+}
+function closeCustomDocForm() { document.getElementById('cdoc-modal').classList.remove('open'); _cdEditingId = null; }
+function saveCustomDoc(thenPrint) {
+  const d = cdFormData();
+  if (!d.billName) { showGlobalAlert('⚠ Enter who this is for (Bill To name).', 'err'); return; }
+  if (!d.items.length) { showGlobalAlert('⚠ Add at least one line item.', 'err'); return; }
+  const all = cdLoad();
+  let doc;
+  if (_cdEditingId) {
+    doc = all.find(x => x.id === _cdEditingId);
+    if (!doc) { showGlobalAlert('⚠ Document not found.', 'err'); return; }
+    const typeChanged = doc.type !== d.type;
+    Object.assign(doc, d);
+    if (typeChanged) doc.number = cdNextNumber(d.type);
+  } else {
+    doc = { id: 'cd_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), number: cdNextNumber(d.type), created_at: new Date().toISOString(), ...d };
+    all.push(doc);
+  }
+  cdSave(all);
+  closeCustomDocForm(); renderCustomDocs();
+  showGlobalAlert(`✅ ${CDOC_TYPES[doc.type].label} ${doc.number} saved — ${cdMoney(cdCalc(doc).total)}`, 'ok');
+  if (thenPrint) printCustomDoc(doc.id);
+}
+function deleteCustomDoc(id) {
+  const doc = cdLoad().find(x => x.id === id);
+  if (!doc || !confirm(`Delete ${doc.number}? This can't be undone.`)) return;
+  cdSave(cdLoad().filter(x => x.id !== id)); renderCustomDocs();
+}
+// New document of another type (quote → invoice → receipt) or a plain copy, same lines and customer.
+function convertCustomDoc(id, newType) {
+  const doc = cdLoad().find(x => x.id === id);
+  if (!doc) return;
+  openCustomDocForm(newType, null, { ...doc, type: newType, date: localDateStr(new Date()), due: '', paidDate: '', payMethod: '' });
+}
+function renderCustomDocs() {
+  const el = document.getElementById('cdoc-list');
+  if (!el) return;
+  const docs = cdLoad().sort((a, b) => new Date(b.created_at||0) - new Date(a.created_at||0));
+  if (!docs.length) { el.innerHTML = '<div class="empty"><span class="empty-icon">📄</span>Nothing created yet</div>'; return; }
+  const btn = (label, fn) => `<button class="btn btn-sm" style="background:var(--surface2);border:1px solid var(--border2);" onclick="${fn}">${label}</button>`;
+  el.innerHTML = docs.map(d => {
+    const c = cdCalc(d);
+    const next = d.type === 'quote' ? btn('→ Invoice', `convertCustomDoc('${d.id}','invoice')`) : d.type === 'invoice' ? btn('→ Receipt', `convertCustomDoc('${d.id}','receipt')`) : '';
+    return `<div class="sett-card"><div class="sett-header">
+      <div><div class="sett-name">${cdEsc(d.number)} <span class="badge badge-gray">${CDOC_TYPES[d.type].label}</span></div>
+        <div class="sett-meta">${cdEsc(d.billName)} &nbsp;·&nbsp; ${cdEsc(cleanDate(d.date))} &nbsp;·&nbsp; ${(d.items||[]).length} line${(d.items||[]).length===1?'':'s'}</div></div>
+      <div style="text-align:right;margin-left:12px;"><div class="sett-net">${cdMoney(c.total)}</div>
+        <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:8px;flex-wrap:wrap;">${btn('🖨️ Print', `printCustomDoc('${d.id}')`)}${btn('✏️ Edit', `openCustomDocForm(null,'${d.id}')`)}${next}${btn('⧉ Copy', `convertCustomDoc('${d.id}','${d.type}')`)}
+          <button class="btn btn-sm" style="background:transparent;border:1px solid var(--border2);" onclick="deleteCustomDoc('${d.id}')">🗑</button></div></div>
+    </div></div>`;
+  }).join('');
+}
+function printCustomDoc(id) {
+  const d = cdLoad().find(x => x.id === id);
+  if (!d) return;
+  const s = loadInvoiceSettings();
+  const c = cdCalc(d), T = CDOC_TYPES[d.type];
+  const dm = (x) => x ? finDateMDY(x) : '';
+  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${T.label} ${cdEsc(d.number)}</title>
+<style>
+@page{margin:18mm;}
+body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:13px;margin:0 auto;padding:24px;max-width:900px;box-sizing:border-box;}
+.header{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #f5a623;padding-bottom:14px;margin-bottom:20px;}
+.logo{display:flex;align-items:center;gap:12px;} .logo img{height:60px;width:auto;display:block;}
+.logo-title{font-size:22px;font-weight:800;} .logo-sub{font-size:11px;color:#888;margin-top:2px;}
+.meta{text-align:right;} .doc-name{font-size:24px;font-weight:800;text-transform:uppercase;} .meta div{font-size:12px;color:#555;line-height:1.7;}
+.parties{display:flex;gap:24px;margin-bottom:20px;} .party{flex:1;}
+.pl{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#999;margin-bottom:6px;}
+.pn{font-size:14px;font-weight:700;margin-bottom:2px;} .pline{font-size:12px;color:#555;line-height:1.5;white-space:pre-line;}
+table{width:100%;border-collapse:collapse;font-size:12px;}
+th{background:#111;color:#f5a623;text-align:left;padding:8px;font-size:10px;text-transform:uppercase;letter-spacing:.05em;}
+td{padding:8px;border-bottom:1px solid #eee;vertical-align:top;} .r{text-align:right;}
+.box{width:300px;max-width:100%;margin-left:auto;margin-top:16px;}
+.row{display:flex;justify-content:space-between;padding:6px 10px;font-size:12px;border-bottom:1px solid #f3f4f6;}
+.final{background:#111;color:#f5a623;font-weight:800;font-size:15px;border-radius:4px;margin-top:4px;}
+.paid{display:inline-block;border:3px solid #16a34a;color:#16a34a;font-weight:800;font-size:22px;letter-spacing:.15em;padding:2px 14px;border-radius:6px;transform:rotate(-6deg);margin-top:8px;}
+.notes{margin-top:22px;font-size:12px;color:#444;white-space:pre-line;border-top:1px solid #e5e7eb;padding-top:10px;}
+.footer{margin-top:24px;padding-top:10px;border-top:1px solid #e5e7eb;font-size:10px;color:#999;display:flex;justify-content:space-between;}
+@media print{.no-print{display:none;} table{font-size:10.5px;} th,td{padding:5px 4px;}}
+@media(max-width:480px){body{padding:14px;} .header{flex-direction:column;gap:10px;} .meta{text-align:left;} .parties{flex-direction:column;gap:12px;} .box{width:100%;} table{font-size:10.5px;} th,td{padding:5px 4px;}}
+</style></head><body>
+<div class="header">
+  <div class="logo"><img src="data:image/png;base64,${EA_LOGO_B64}" alt=""><div><div class="logo-title">${cdEsc(s.fromName||'Earth Angels Express')} LLC</div><div class="logo-sub">${cdEsc([s.fromAddress, s.fromPhone, s.fromEmail].filter(Boolean).join(' · '))}</div></div></div>
+  <div class="meta"><div class="doc-name">${d.type === 'quote' ? 'Quote' : T.label}</div><div><b>№</b> ${cdEsc(d.number)}</div><div><b>Date:</b> ${dm(d.date)}</div>
+    ${d.due ? `<div><b>${d.type==='quote'?'Valid Until':'Due'}:</b> ${dm(d.due)}</div>` : ''}${d.type==='receipt' && d.paidDate ? `<div><b>Paid:</b> ${dm(d.paidDate)}</div>` : ''}${d.type==='receipt' && d.payMethod ? `<div><b>Method:</b> ${cdEsc(d.payMethod)}</div>` : ''}</div>
+</div>
+<div class="parties">
+  <div class="party"><div class="pl">From</div><div class="pn">${cdEsc(s.fromName||'Earth Angels Express')} LLC</div>${s.fromAddress?`<div class="pline">${cdEsc(s.fromAddress)}</div>`:''}${s.fromPhone?`<div class="pline">${cdEsc(s.fromPhone)}</div>`:''}${s.fromEmail?`<div class="pline">${cdEsc(s.fromEmail)}</div>`:''}</div>
+  <div class="party"><div class="pl">${d.type==='receipt'?'Received From':(d.type==='quote'?'Prepared For':'Bill To')}</div><div class="pn">${cdEsc(d.billName)}</div>${d.billAddr?`<div class="pline">${cdEsc(d.billAddr)}</div>`:''}${d.billContact?`<div class="pline">${cdEsc(d.billContact)}</div>`:''}</div>
+</div>
+<div style="overflow-x:auto;"><table>
+<thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Unit Price</th><th class="r">Amount</th></tr></thead>
+<tbody>${d.items.map(it => { const q = parseFloat(it.qty)||0, p = parseFloat(it.price)||0; return `<tr><td style="white-space:pre-line;">${cdEsc(it.desc)}</td><td class="r">${q}</td><td class="r">${cdMoney(p)}</td><td class="r">${cdMoney(q*p)}</td></tr>`; }).join('')}</tbody>
+</table></div>
+<div class="box">
+  <div class="row"><span>Subtotal</span><span>${cdMoney(c.sub)}</span></div>
+  ${c.disc ? `<div class="row"><span>Discount${d.discType==='pct' ? ' (' + (parseFloat(d.discVal)||0) + '%)' : ''}</span><span>−${cdMoney(c.disc)}</span></div>` : ''}
+  ${c.tax ? `<div class="row"><span>Tax (${parseFloat(d.taxPct)||0}%)</span><span>${cdMoney(c.tax)}</span></div>` : ''}
+  <div class="row final"><span>${T.total}</span><span>${cdMoney(c.total)}</span></div>
+  ${d.type === 'receipt' ? '<div style="text-align:right;"><span class="paid">PAID</span></div>' : ''}
+</div>
+${d.notes ? `<div class="notes"><b>Notes</b>\n${cdEsc(d.notes)}</div>` : ''}
+<div class="footer"><span>${cdEsc(s.fromName||'Earth Angels Express')} LLC — ${T.label} ${cdEsc(d.number)}</span><span>Thank you for your business</span></div>
+<div class="no-print" style="display:flex;justify-content:center;gap:10px;margin-top:24px;">
+<button onclick="window.print()" style="background:#f5a623;border:none;border-radius:6px;padding:10px 22px;font-weight:700;cursor:pointer;">🖨️ Print / Save PDF</button>
+<button onclick="window.close()" style="background:#eee;color:#111;border:1px solid #ccc;border-radius:6px;padding:10px 22px;font-weight:700;cursor:pointer;">✕ Close</button></div>
+</body></html>`;
+  const w = window.open('', '_blank');
+  if (w) { w.document.write(html); w.document.close(); w.focus(); setTimeout(() => { w.print(); }, 300); }
+  else showGlobalAlert('Pop-up blocked — allow pop-ups for this site to print.', 'err');
+}
 
 // ─── FINLEY INVOICE FORMAT ──────────────────────────────────────────────────
 // Finley is billed on its own sheet: Date | Source | Plant | Material | Ticket # | Tons | Rate |
@@ -9539,6 +9751,42 @@ if ('serviceWorker' in navigator) {
         <button class="btn" style="flex:1 1 0;min-width:0;white-space:normal;text-align:center;line-height:1.3;justify-content:center;background:var(--surface2);border:1px solid var(--border2);" onclick="exportInvoicePreviewExcel()">⬇ Excel</button>
         <button class="btn btn-green" style="flex:1.3 1 0;min-width:0;white-space:normal;text-align:center;line-height:1.3;justify-content:center;" id="invoice-generate-btn" onclick="confirmGenerateInvoice()" disabled>✅ Generate Invoice</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<div id="cdoc-modal">
+  <div id="cdoc-box">
+    <div class="invoice-modal-title" id="cdoc-title">➕ New Invoice</div>
+    <div class="invoice-field"><label>Document Type</label>
+      <select id="cd-type" onchange="cdTypeChanged();cdUpdateTotals()" style="width:100%;padding:9px 10px;background:var(--surface2);border:1px solid var(--border2);border-radius:6px;color:var(--text);font-size:14px;font-family:'Barlow',sans-serif;">
+        <option value="invoice">Invoice</option><option value="receipt">Receipt</option><option value="quote">Quote / Estimate</option></select></div>
+    <div class="invoice-field"><label>Bill To — Name</label><input type="text" id="cd-bill-name" placeholder="Customer or company name"></div>
+    <div class="invoice-field"><label>Address (optional)</label><input type="text" id="cd-bill-addr" placeholder="Street, City, State ZIP"></div>
+    <div class="invoice-field"><label>Phone / Email (optional)</label><input type="text" id="cd-bill-contact"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div class="invoice-field"><label>Date</label><input type="date" id="cd-date"></div>
+      <div class="invoice-field" id="cd-due-wrap"><label id="cd-due-label">Due Date (optional)</label><input type="date" id="cd-due"></div>
+    </div>
+    <div id="cd-paid-wrap" style="display:none;grid-template-columns:1fr 1fr;gap:10px;">
+      <div class="invoice-field"><label>Paid Date</label><input type="date" id="cd-paid-date"></div>
+      <div class="invoice-field"><label>Payment Method</label><input type="text" id="cd-pay-method" placeholder="Check, Zelle, cash…"></div>
+    </div>
+    <div style="font-size:10px;color:var(--text2);text-transform:uppercase;margin:4px 0 6px;">Line Items</div>
+    <div id="cd-items"></div>
+    <button class="btn btn-full" style="background:var(--surface2);border:1px solid var(--border2);margin-bottom:12px;" onclick="cdAddItem()">➕ Add Line</button>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div class="invoice-field"><label>Discount</label>
+        <div style="display:flex;gap:6px;"><input type="number" step="any" inputmode="decimal" id="cd-disc" placeholder="0" oninput="cdUpdateTotals()">
+        <select id="cd-disc-type" onchange="cdUpdateTotals()" style="padding:0 6px;background:var(--surface2);border:1px solid var(--border2);border-radius:6px;color:var(--text);"><option value="pct">%</option><option value="amt">$</option></select></div></div>
+      <div class="invoice-field"><label>Tax %</label><input type="number" step="any" inputmode="decimal" id="cd-tax" placeholder="0" oninput="cdUpdateTotals()"></div>
+    </div>
+    <div class="invoice-field"><label>Notes (optional)</label><input type="text" id="cd-notes" placeholder="Payment terms, thank-you message, etc."></div>
+    <div id="cd-totals" style="font-size:13px;margin-bottom:12px;"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn" style="flex:1 1 0;min-width:0;justify-content:center;" onclick="closeCustomDocForm()">Cancel</button>
+      <button class="btn" style="flex:1 1 0;min-width:0;justify-content:center;background:var(--surface2);border:1px solid var(--border2);" onclick="saveCustomDoc(false)">💾 Save</button>
+      <button class="btn btn-green" style="flex:1.3 1 0;min-width:0;justify-content:center;" onclick="saveCustomDoc(true)">🖨️ Save &amp; Print</button>
     </div>
   </div>
 </div>
