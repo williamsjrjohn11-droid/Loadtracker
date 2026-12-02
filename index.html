@@ -183,13 +183,14 @@ textarea:focus,input:focus{outline:none;border-color:var(--accent);}
 .driver-field input{width:100%;box-sizing:border-box;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:9px 10px;font-size:14px;font-family:'Barlow',sans-serif;}
 .driver-field-check{display:flex;align-items:center;gap:8px;margin-bottom:12px;}
 #driver-modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:6px;}
-#cdoc-modal,#invoice-settings-modal,#invoice-preview-modal,#fsc-rate-modal,#fsc-import-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;align-items:center;justify-content:center;padding:16px;}
-#cdoc-modal.open,#invoice-settings-modal.open,#invoice-preview-modal.open,#fsc-rate-modal.open,#fsc-import-modal.open{display:flex;}
+#f9-modal,#cdoc-modal,#invoice-settings-modal,#invoice-preview-modal,#fsc-rate-modal,#fsc-import-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;align-items:center;justify-content:center;padding:16px;}
+#f9-modal.open,#cdoc-modal.open,#invoice-settings-modal.open,#invoice-preview-modal.open,#fsc-rate-modal.open,#fsc-import-modal.open{display:flex;}
 #invoice-settings-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:420px;max-height:85vh;overflow-y:auto;}
 #fsc-rate-modal-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:420px;max-height:85vh;overflow-y:auto;}
 #fsc-import-modal-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:520px;max-height:85vh;overflow-y:auto;}
 .fsc-import-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid var(--border);font-size:13px;}
 .fsc-import-row:last-child{border-bottom:none;}
+#f9-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:560px;max-height:90vh;overflow-y:auto;}
 #cdoc-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:560px;max-height:90vh;overflow-y:auto;}
 #cdoc-box select,#cdoc-box input[type=date]{font-family:'Barlow',sans-serif;}
 #invoice-preview-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:640px;max-height:85vh;display:flex;flex-direction:column;}
@@ -642,6 +643,11 @@ textarea:focus,input:focus{outline:none;border-color:var(--accent);}
           <span style="font-size:28px;">🧾</span>
           <span style="font-size:14px;font-weight:600;color:var(--text);">Invoice / Receipt / Quote</span>
           <span style="font-size:12px;color:var(--text2);font-weight:400;">Make a custom document with your logo — type your own description, qty & price</span>
+        </button>
+        <button class="btn btn-full" style="padding:18px 14px;flex-direction:column;gap:6px;align-items:center;background:var(--surface2);border:1px solid var(--border2);" onclick="openForm1099()">
+          <span style="font-size:28px;">📑</span>
+          <span style="font-size:14px;font-weight:600;color:var(--text);">1099-NEC Forms</span>
+          <span style="font-size:12px;color:var(--text2);font-weight:400;">Official IRS form filled from each driver's paid settlements</span>
         </button>
       </div>
     </div>
@@ -7768,6 +7774,174 @@ function previewCustomDoc() {
   printCustomDoc(null, d);
 }
 
+// ─── 1099-NEC FORMS ────────────────────────────────────────────────────────
+// Fills the official IRS Form 1099-NEC (form1099nec_2026.pdf, same folder as this app) with a driver's
+// paid settlements. Only the recipient copies (Copy B, instructions, Copy 2) are produced — a
+// self-printed Copy A can't be scanned by the IRS, so that one is e-filed (IRS IRIS) or ordered.
+// Social Security / EIN numbers are typed in each time and are NEVER saved anywhere.
+const F9_KEY = 'lt_1099_v1';
+const F9_PDF = 'form1099nec_2026.pdf';
+const F9_MAP = {"topmostSubform[0].Copy1[0].PgHeader[0].CalendarYear[0].f2_1[0]":"year","topmostSubform[0].Copy1[0].LeftCol[0].f2_2[0]":"payerName","topmostSubform[0].Copy1[0].LeftCol[0].f2_3[0]":"payerStreet","topmostSubform[0].Copy1[0].LeftCol[0].f2_4[0]":"payerSuite","topmostSubform[0].Copy1[0].LeftCol[0].f2_5[0]":"payerCity","topmostSubform[0].Copy1[0].LeftCol[0].f2_6[0]":"payerPhone","topmostSubform[0].Copy1[0].LeftCol[0].f2_7[0]":"payerState","topmostSubform[0].Copy1[0].LeftCol[0].f2_8[0]":"payerCountry","topmostSubform[0].Copy1[0].LeftCol[0].f2_9[0]":"payerZip","topmostSubform[0].Copy1[0].LeftCol[0].f2_10[0]":"payerTin","topmostSubform[0].Copy1[0].LeftCol[0].f2_11[0]":"recipTin","topmostSubform[0].Copy1[0].LeftCol[0].f2_12[0]":"recipName","topmostSubform[0].Copy1[0].LeftCol[0].f2_13[0]":"recipStreet","topmostSubform[0].Copy1[0].LeftCol[0].f2_14[0]":"recipApt","topmostSubform[0].Copy1[0].LeftCol[0].f2_15[0]":"recipCity","topmostSubform[0].Copy1[0].LeftCol[0].f2_16[0]":"recipState","topmostSubform[0].Copy1[0].LeftCol[0].f2_17[0]":"recipCountry","topmostSubform[0].Copy1[0].LeftCol[0].f2_18[0]":"recipZip","topmostSubform[0].Copy1[0].LeftCol[0].f2_19[0]":"account","topmostSubform[0].Copy1[0].RightCol[0].f2_20[0]":"box1a","topmostSubform[0].Copy1[0].RightCol[0].Box1b_ReadOrder[0].f2_21[0]":"box1b","topmostSubform[0].Copy1[0].RightCol[0].f2_22[0]":"box1c1","topmostSubform[0].Copy1[0].RightCol[0].f2_23[0]":"box1c2","topmostSubform[0].Copy1[0].RightCol[0].f2_24[0]":"box1d","topmostSubform[0].Copy1[0].RightCol[0].f2_25[0]":"box3","topmostSubform[0].Copy1[0].RightCol[0].f2_26[0]":"box4","topmostSubform[0].Copy1[0].RightCol[0].Box5_ReadOrder[0].f2_27[0]":"box5a","topmostSubform[0].Copy1[0].RightCol[0].Box5_ReadOrder[0].f2_28[0]":"box5b","topmostSubform[0].Copy1[0].RightCol[0].Box6_ReadOrder[0].f2_29[0]":"box6a","topmostSubform[0].Copy1[0].RightCol[0].Box6_ReadOrder[0].f2_30[0]":"box6b","topmostSubform[0].Copy1[0].RightCol[0].f2_31[0]":"box7a","topmostSubform[0].Copy1[0].RightCol[0].f2_32[0]":"box7b","topmostSubform[0].CopyB[0].PgHeader[0].CalendarYear[0].f2_1[0]":"year","topmostSubform[0].CopyB[0].LeftCol[0].f2_2[0]":"payerName","topmostSubform[0].CopyB[0].LeftCol[0].f2_3[0]":"payerStreet","topmostSubform[0].CopyB[0].LeftCol[0].f2_4[0]":"payerSuite","topmostSubform[0].CopyB[0].LeftCol[0].f2_5[0]":"payerCity","topmostSubform[0].CopyB[0].LeftCol[0].f2_6[0]":"payerPhone","topmostSubform[0].CopyB[0].LeftCol[0].f2_7[0]":"payerState","topmostSubform[0].CopyB[0].LeftCol[0].f2_8[0]":"payerCountry","topmostSubform[0].CopyB[0].LeftCol[0].f2_9[0]":"payerZip","topmostSubform[0].CopyB[0].LeftCol[0].f2_10[0]":"payerTin","topmostSubform[0].CopyB[0].LeftCol[0].f2_11[0]":"recipTin","topmostSubform[0].CopyB[0].LeftCol[0].f2_12[0]":"recipName","topmostSubform[0].CopyB[0].LeftCol[0].f2_13[0]":"recipStreet","topmostSubform[0].CopyB[0].LeftCol[0].f2_14[0]":"recipApt","topmostSubform[0].CopyB[0].LeftCol[0].f2_15[0]":"recipCity","topmostSubform[0].CopyB[0].LeftCol[0].f2_16[0]":"recipState","topmostSubform[0].CopyB[0].LeftCol[0].f2_17[0]":"recipCountry","topmostSubform[0].CopyB[0].LeftCol[0].f2_18[0]":"recipZip","topmostSubform[0].CopyB[0].LeftCol[0].f2_19[0]":"account","topmostSubform[0].CopyB[0].RightCol[0].f2_20[0]":"box1a","topmostSubform[0].CopyB[0].RightCol[0].Box1b_ReadOrder[0].f2_21[0]":"box1b","topmostSubform[0].CopyB[0].RightCol[0].f2_22[0]":"box1c1","topmostSubform[0].CopyB[0].RightCol[0].f2_23[0]":"box1c2","topmostSubform[0].CopyB[0].RightCol[0].f2_24[0]":"box1d","topmostSubform[0].CopyB[0].RightCol[0].f2_25[0]":"box3","topmostSubform[0].CopyB[0].RightCol[0].f2_26[0]":"box4","topmostSubform[0].CopyB[0].RightCol[0].Box5_ReadOrder[0].f2_27[0]":"box5a","topmostSubform[0].CopyB[0].RightCol[0].Box5_ReadOrder[0].f2_28[0]":"box5b","topmostSubform[0].CopyB[0].RightCol[0].Box6_ReadOrder[0].f2_29[0]":"box6a","topmostSubform[0].CopyB[0].RightCol[0].Box6_ReadOrder[0].f2_30[0]":"box6b","topmostSubform[0].CopyB[0].RightCol[0].f2_31[0]":"box7a","topmostSubform[0].CopyB[0].RightCol[0].f2_32[0]":"box7b","topmostSubform[0].Copy2[0].PgHeader[0].CalendarYear[0].f2_1[0]":"year","topmostSubform[0].Copy2[0].LeftCol[0].f2_2[0]":"payerName","topmostSubform[0].Copy2[0].LeftCol[0].f2_3[0]":"payerStreet","topmostSubform[0].Copy2[0].LeftCol[0].f2_4[0]":"payerSuite","topmostSubform[0].Copy2[0].LeftCol[0].f2_5[0]":"payerCity","topmostSubform[0].Copy2[0].LeftCol[0].f2_6[0]":"payerPhone","topmostSubform[0].Copy2[0].LeftCol[0].f2_7[0]":"payerState","topmostSubform[0].Copy2[0].LeftCol[0].f2_8[0]":"payerCountry","topmostSubform[0].Copy2[0].LeftCol[0].f2_9[0]":"payerZip","topmostSubform[0].Copy2[0].LeftCol[0].f2_10[0]":"payerTin","topmostSubform[0].Copy2[0].LeftCol[0].f2_11[0]":"recipTin","topmostSubform[0].Copy2[0].LeftCol[0].f2_12[0]":"recipName","topmostSubform[0].Copy2[0].LeftCol[0].f2_13[0]":"recipStreet","topmostSubform[0].Copy2[0].LeftCol[0].f2_14[0]":"recipApt","topmostSubform[0].Copy2[0].LeftCol[0].f2_15[0]":"recipCity","topmostSubform[0].Copy2[0].LeftCol[0].f2_16[0]":"recipState","topmostSubform[0].Copy2[0].LeftCol[0].f2_17[0]":"recipCountry","topmostSubform[0].Copy2[0].LeftCol[0].f2_18[0]":"recipZip","topmostSubform[0].Copy2[0].LeftCol[0].f2_19[0]":"account","topmostSubform[0].Copy2[0].RightCol[0].f2_20[0]":"box1a","topmostSubform[0].Copy2[0].RightCol[0].Box1b_ReadOrder[0].f2_21[0]":"box1b","topmostSubform[0].Copy2[0].RightCol[0].f2_22[0]":"box1c1","topmostSubform[0].Copy2[0].RightCol[0].f2_23[0]":"box1c2","topmostSubform[0].Copy2[0].RightCol[0].f2_24[0]":"box1d","topmostSubform[0].Copy2[0].RightCol[0].f2_25[0]":"box3","topmostSubform[0].Copy2[0].RightCol[0].f2_26[0]":"box4","topmostSubform[0].Copy2[0].RightCol[0].Box5_ReadOrder[0].f2_27[0]":"box5a","topmostSubform[0].Copy2[0].RightCol[0].Box5_ReadOrder[0].f2_28[0]":"box5b","topmostSubform[0].Copy2[0].RightCol[0].Box6_ReadOrder[0].f2_29[0]":"box6a","topmostSubform[0].Copy2[0].RightCol[0].Box6_ReadOrder[0].f2_30[0]":"box6b","topmostSubform[0].Copy2[0].RightCol[0].f2_31[0]":"box7a","topmostSubform[0].Copy2[0].RightCol[0].f2_32[0]":"box7b"};
+function f9Load() { try { const o = JSON.parse(localStorage.getItem(F9_KEY) || '{}'); return { payer: o.payer || {}, drivers: o.drivers || {} }; } catch(e) { return { payer: {}, drivers: {} }; } }
+function f9Drivers() { return (DB.drivers || []).filter(d => d && d.name); }
+function f9Year() { return parseInt(document.getElementById('f9-year').value, 10) || new Date().getFullYear(); }
+function f9Paid(name, year) {
+  let total = 0, n = 0;
+  (DB.driverSettlements || []).forEach(ds => {
+    if (ds.driver !== name || ds.status !== 'paid') return;
+    const basis = ds.paid_date || ds.period_end || ds.created_at;
+    const dt = parseLocalDate(basis) || new Date(basis);
+    if (!dt || isNaN(dt) || dt.getFullYear() !== year) return;
+    total += parseFloat(ds.total_amount || 0); n++;
+  });
+  return { total: Math.round(total * 100) / 100, n };
+}
+function f9Persist() {
+  const o = { payer: {}, drivers: {} };
+  ['name','street','city','state','zip','phone'].forEach(k => { const el = document.getElementById('f9-p' + k); if (el) o.payer[k] = el.value; });
+  f9Drivers().forEach((d, i) => {
+    const g = id => { const el = document.getElementById(`f9-${id}-${i}`); return el ? el.value : ''; };
+    o.drivers[d.name] = { on: !!(document.getElementById('f9-on-' + i) || {}).checked, legal: g('legal'), street: g('street'), apt: g('apt'), city: g('city'), state: g('state'), zip: g('zip') };
+  });
+  try { localStorage.setItem(F9_KEY, JSON.stringify(o)); } catch(e) {}
+}
+function f9Toggle(i) {
+  document.getElementById('f9-body-' + i).style.display = document.getElementById('f9-on-' + i).checked ? 'block' : 'none';
+  f9Persist();
+}
+function f9RefreshAmounts() {
+  const year = f9Year(), min = year >= 2026 ? 2000 : 600;
+  f9Drivers().forEach((d, i) => {
+    const p = f9Paid(d.name, year);
+    const amt = document.getElementById('f9-amt-' + i);
+    if (amt) amt.value = p.total ? p.total.toFixed(2) : '';
+    const info = document.getElementById('f9-info-' + i);
+    if (info) info.innerHTML = `${p.n} settlement${p.n===1?'':'s'} marked Paid in ${year} = <b>${cdMoney(p.total)}</b>` +
+      (p.total < min ? `<br><span style="color:var(--amber);">Under the IRS $${min.toLocaleString()} minimum for ${year} — a 1099-NEC usually isn't required.</span>` : '');
+  });
+}
+function openForm1099() {
+  const s = loadInvoiceSettings(), saved = f9Load();
+  const now = new Date(), defYear = now.getMonth() < 3 ? now.getFullYear() - 1 : now.getFullYear();
+  const P = Object.assign({ name: /llc/i.test(s.fromName||'') ? (s.fromName||'') : ((s.fromName || 'Earth Angels Express') + ' LLC'), street: s.fromAddress || '', city: '', state: 'TX', zip: '', phone: s.fromPhone || '' }, saved.payer);
+  const inp = (id, label, val, ph, extra) => `<div class="invoice-field" style="margin-bottom:8px;${extra||''}"><label>${label}</label><input type="text" id="${id}" value="${cdEsc(val)}" placeholder="${ph||''}" oninput="f9Persist()" autocomplete="off"></div>`;
+  const drivers = f9Drivers().map((d, i) => {
+    const sv = saved.drivers[d.name] || {};
+    return `<div style="border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:10px;background:var(--bg);">
+      <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;"><input type="checkbox" id="f9-on-${i}" ${sv.on?'checked':''} onchange="f9Toggle(${i})" style="width:18px;height:18px;accent-color:var(--green);"> ${cdEsc(d.name)} <span style="font-weight:400;color:var(--text3);font-size:11px;">— gets a 1099-NEC</span></label>
+      <div id="f9-body-${i}" style="display:${sv.on?'block':'none'};margin-top:10px;">
+        ${inp(`f9-legal-${i}`, 'Legal name (as on W-9)', sv.legal || d.name)}
+        <div style="display:grid;grid-template-columns:110px 1fr;gap:8px;">
+          <div class="invoice-field" style="margin-bottom:8px;"><label>Number type</label><select id="f9-ttype-${i}" style="width:100%;padding:9px 6px;background:var(--surface2);border:1px solid var(--border2);border-radius:6px;color:var(--text);"><option value="ssn">SSN</option><option value="ein">EIN</option></select></div>
+          <div class="invoice-field" style="margin-bottom:8px;"><label>SSN / EIN (not saved)</label><input type="text" id="f9-tin-${i}" inputmode="numeric" placeholder="9 digits" autocomplete="off"></div>
+        </div>
+        ${inp(`f9-street-${i}`, 'Street address', sv.street)}
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${inp(`f9-apt-${i}`, 'Apt / Suite', sv.apt)}${inp(`f9-city-${i}`, 'City', sv.city)}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${inp(`f9-state-${i}`, 'State', sv.state || 'TX')}${inp(`f9-zip-${i}`, 'ZIP', sv.zip)}</div>
+        <div class="invoice-field" style="margin-bottom:6px;"><label>Box 1a — Nonemployee compensation ($)</label><input type="number" step="0.01" inputmode="decimal" id="f9-amt-${i}"></div>
+        <div id="f9-info-${i}" style="font-size:11px;color:var(--text2);margin-bottom:8px;"></div>
+        <button class="btn btn-green btn-full" onclick="makeForm1099(${i})">📄 Make 1099-NEC PDF</button>
+      </div></div>`;
+  }).join('') || '<div class="empty">No drivers found yet.</div>';
+  const yrs = [now.getFullYear(), now.getFullYear() - 1].map(y => `<option value="${y}" ${y===defYear?'selected':''}>${y}</option>`).join('');
+  document.getElementById('f9-content').innerHTML = `
+    <div style="font-size:12px;color:var(--text2);line-height:1.6;margin-bottom:12px;">Only for contractors / owner-operators. Salary drivers who are W-2 employees get a W-2 instead. Social Security / EIN numbers are typed here each time and <b>never saved</b>.</div>
+    <div class="invoice-field"><label>Tax Year</label><select id="f9-year" onchange="f9RefreshAmounts()" style="width:100%;padding:9px 10px;background:var(--surface2);border:1px solid var(--border2);border-radius:6px;color:var(--text);">${yrs}</select></div>
+    <div style="font-size:10px;color:var(--text2);text-transform:uppercase;margin:8px 0 6px;">Payer — your company</div>
+    ${inp('f9-pname','Company legal name',P.name)}${inp('f9-pstreet','Street address',P.street)}
+    <div style="display:grid;grid-template-columns:1fr 70px 90px;gap:8px;">${inp('f9-pcity','City',P.city)}${inp('f9-pstate','State',P.state)}${inp('f9-pzip','ZIP',P.zip)}</div>
+    ${inp('f9-pphone','Phone',P.phone)}
+    <div class="invoice-field"><label>Your EIN (not saved)</label><input type="text" id="f9-pein" inputmode="numeric" placeholder="9 digits" autocomplete="off"></div>
+    <div style="font-size:10px;color:var(--text2);text-transform:uppercase;margin:12px 0 6px;">Recipients</div>
+    ${drivers}
+    <button class="btn btn-full" style="background:var(--surface2);border:1px solid var(--border2);margin-bottom:10px;" onclick="f9ExportSummary()">📋 Download Filing Summary (CSV)</button>
+    <div style="font-size:11px;color:var(--text3);line-height:1.6;">The PDF has the <b>recipient copies</b> (Copy B + instructions + Copy 2) to give to the driver. The IRS copy (Copy A) can't be printed from a PDF — e-file it free at irs.gov/iris, or order official red forms. Due to the driver and the IRS by Jan 31 (Feb 1, 2027 for tax year 2026). Have your CPA confirm amounts and who needs one.</div>
+    <button class="btn btn-full" style="margin-top:12px;" onclick="closeForm1099()">Close</button>`;
+  f9RefreshAmounts();
+  document.getElementById('f9-modal').classList.add('open');
+}
+function closeForm1099() { document.getElementById('f9-modal').classList.remove('open'); }
+function loadPdfLib() {
+  return new Promise(resolve => {
+    if (window.PDFLib) return resolve(window.PDFLib);
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';
+    s.onload = () => resolve(window.PDFLib || null);
+    s.onerror = () => resolve(null);
+    document.head.appendChild(s);
+  });
+}
+function f9Tin(raw, type) {
+  const dgt = String(raw || '').replace(/\D/g, '');
+  if (dgt.length !== 9) return null;
+  return type === 'ein' ? dgt.slice(0, 2) + '-' + dgt.slice(2) : dgt.slice(0, 3) + '-' + dgt.slice(3, 5) + '-' + dgt.slice(5);
+}
+function f9Values(i) {
+  const g = id => (document.getElementById(id) || {}).value || '';
+  const d = f9Drivers()[i], year = f9Year();
+  const v = {
+    year: String(year),
+    payerName: g('f9-pname').trim(), payerStreet: g('f9-pstreet').trim(), payerCity: g('f9-pcity').trim(), payerState: g('f9-pstate').trim(),
+    payerZip: g('f9-pzip').trim(), payerPhone: g('f9-pphone').trim(), payerTin: f9Tin(g('f9-pein'), 'ein'),
+    recipName: g(`f9-legal-${i}`).trim(), recipTin: f9Tin(g(`f9-tin-${i}`), g(`f9-ttype-${i}`)), recipStreet: g(`f9-street-${i}`).trim(), recipApt: g(`f9-apt-${i}`).trim(),
+    recipCity: g(`f9-city-${i}`).trim(), recipState: g(`f9-state-${i}`).trim(), recipZip: g(`f9-zip-${i}`).trim(),
+    amount: parseFloat(g(`f9-amt-${i}`)) || 0
+  };
+  const missing = [];
+  if (!v.payerName) missing.push('company name'); if (!v.payerStreet || !v.payerCity || !v.payerState || !v.payerZip) missing.push('company address');
+  if (!v.payerTin) missing.push('your EIN (9 digits)'); if (!v.recipName) missing.push('driver legal name'); if (!v.recipTin) missing.push('driver SSN/EIN (9 digits)');
+  if (!v.recipStreet || !v.recipCity || !v.recipState || !v.recipZip) missing.push('driver address'); if (!(v.amount > 0)) missing.push('Box 1a amount');
+  return { v, d, missing };
+}
+async function makeForm1099(i) {
+  const { v, d, missing } = f9Values(i);
+  if (missing.length) { showGlobalAlert('⚠ Still needed: ' + missing.join(', '), 'err'); return; }
+  const PL = await loadPdfLib();
+  if (!PL) { showGlobalAlert('⚠ Could not load the PDF tool — check your internet connection and try again.', 'err'); return; }
+  let bytes;
+  try {
+    const r = await fetch(F9_PDF + '?v=1', { cache: 'no-cache' });
+    if (!r.ok) throw new Error(r.status);
+    bytes = await r.arrayBuffer();
+  } catch (e) { showGlobalAlert(`⚠ Can't find ${F9_PDF}. Upload that file to GitHub next to index.html, then try again.`, 'err'); return; }
+  try {
+    const pdf = await PL.PDFDocument.load(bytes);
+    const form = pdf.getForm();
+    const money = n => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const val = { year: v.year, payerName: v.payerName, payerStreet: v.payerStreet, payerCity: v.payerCity, payerState: v.payerState, payerZip: v.payerZip, payerPhone: v.payerPhone,
+      payerTin: v.payerTin, recipTin: v.recipTin, recipName: v.recipName, recipStreet: v.recipStreet, recipApt: v.recipApt, recipCity: v.recipCity, recipState: v.recipState, recipZip: v.recipZip,
+      box1a: money(v.amount) };
+    Object.entries(F9_MAP).forEach(([name, key]) => {
+      if (val[key] === undefined || val[key] === '') return;
+      try { form.getTextField(name).setText(String(val[key])); } catch(e) {}
+    });
+    form.flatten();
+    // keep only: Copy B (4th page), recipient instructions, Copy 2 — drop intro, Copy A and Copy 1
+    [2, 1, 0].forEach(p => pdf.removePage(p));
+    const out = await pdf.save();
+    const blob = new Blob([out], { type: 'application/pdf' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `1099-NEC_${v.year}_${d.name.replace(/[^a-z0-9]+/gi, '_')}.pdf`;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    f9Persist();
+    showGlobalAlert(`✅ 1099-NEC for ${d.name} — ${cdMoney(v.amount)}`, 'ok');
+  } catch (e) { showGlobalAlert('⚠ Could not build the PDF: ' + (e && e.message ? e.message : e), 'err'); }
+}
+function f9ExportSummary() {
+  const year = f9Year();
+  const rows = [['Driver','Legal name','Street','Apt','City','State','ZIP','Box 1a amount','Paid settlements']];
+  f9Drivers().forEach((d, i) => {
+    if (!(document.getElementById('f9-on-' + i) || {}).checked) return;
+    const g = id => (document.getElementById(`f9-${id}-${i}`) || {}).value || '';
+    rows.push([d.name, g('legal'), g('street'), g('apt'), g('city'), g('state'), g('zip'), g('amt'), f9Paid(d.name, year).n]);
+  });
+  if (rows.length === 1) { showGlobalAlert('Check at least one driver first.', 'err'); return; }
+  const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+  const a = document.createElement('a'); a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv); a.download = `1099NEC_summary_${year}.csv`; a.click();
+}
+
 // ─── FINLEY INVOICE FORMAT ──────────────────────────────────────────────────
 // Finley is billed on its own sheet: Date | Source | Plant | Material | Ticket # | Tons | Rate |
 // Haul Total | FSC, then Haul Total / Haul FSC / Total. Invoice # is the invoice date as MMDDYYYY
@@ -9767,6 +9941,13 @@ if ('serviceWorker' in navigator) {
         <button class="btn btn-green" style="flex:1.3 1 0;min-width:0;white-space:normal;text-align:center;line-height:1.3;justify-content:center;" id="invoice-generate-btn" onclick="confirmGenerateInvoice()" disabled>✅ Generate Invoice</button>
       </div>
     </div>
+  </div>
+</div>
+
+<div id="f9-modal">
+  <div id="f9-box">
+    <div class="invoice-modal-title">📑 1099-NEC Forms</div>
+    <div id="f9-content"></div>
   </div>
 </div>
 
