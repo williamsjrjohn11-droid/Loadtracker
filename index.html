@@ -183,13 +183,14 @@ textarea:focus,input:focus{outline:none;border-color:var(--accent);}
 .driver-field input{width:100%;box-sizing:border-box;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:9px 10px;font-size:14px;font-family:'Barlow',sans-serif;}
 .driver-field-check{display:flex;align-items:center;gap:8px;margin-bottom:12px;}
 #driver-modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:6px;}
-#f9-modal,#cdoc-modal,#invoice-settings-modal,#invoice-preview-modal,#fsc-rate-modal,#fsc-import-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;align-items:center;justify-content:center;padding:16px;}
-#f9-modal.open,#cdoc-modal.open,#invoice-settings-modal.open,#invoice-preview-modal.open,#fsc-rate-modal.open,#fsc-import-modal.open{display:flex;}
+#f9-prev-modal,#f9-modal,#cdoc-modal,#invoice-settings-modal,#invoice-preview-modal,#fsc-rate-modal,#fsc-import-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;align-items:center;justify-content:center;padding:16px;}
+#f9-prev-modal.open,#f9-modal.open,#cdoc-modal.open,#invoice-settings-modal.open,#invoice-preview-modal.open,#fsc-rate-modal.open,#fsc-import-modal.open{display:flex;}
 #invoice-settings-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:420px;max-height:85vh;overflow-y:auto;}
 #fsc-rate-modal-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:420px;max-height:85vh;overflow-y:auto;}
 #fsc-import-modal-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:520px;max-height:85vh;overflow-y:auto;}
 .fsc-import-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid var(--border);font-size:13px;}
 .fsc-import-row:last-child{border-bottom:none;}
+#f9-prev-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px;width:100%;max-width:600px;max-height:92vh;overflow-y:auto;}
 #f9-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:560px;max-height:90vh;overflow-y:auto;}
 #cdoc-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:560px;max-height:90vh;overflow-y:auto;}
 #cdoc-box select,#cdoc-box input[type=date]{font-family:'Barlow',sans-serif;}
@@ -1620,6 +1621,20 @@ async function syncLoad() {
     // as a full datetime anchored to the spreadsheet epoch.
     DB.tickets.forEach(t => { if (t.time) t.time = cleanTime(t.time); });
     
+    // A driver payout lists the loads it paid. If a refresh brought a ticket back without that
+    // link (e.g. the sheet hadn't been updated yet), restore it so the load never shows unpaid again.
+    {
+      const k = x => String(x.ticket || '').replace(/\s/g, '');
+      const byKey = {};
+      DB.tickets.forEach(t => { const kk = k(t); if (kk) (byKey[kk] = byKey[kk] || []).push(t); });
+      (DB.driverSettlements || []).forEach(ds => {
+        let ids = ds.ticket_ids;
+        if (typeof ids === 'string') { try { ids = JSON.parse(ids); } catch(e) { ids = []; } }
+        (ids || []).forEach(tn => (byKey[String(tn).replace(/\s/g, '')] || []).forEach(t => {
+          if (!t.driver_settlement_id && t.driver === ds.driver) t.driver_settlement_id = ds.id;
+        }));
+      });
+    }
     // Re-match everything now that local + cloud data are combined
     const rematchedCount = rematchAll();
     if (rematchedCount > 0) showGlobalAlert(`🔗 ${rematchedCount} ticket(s) matched/merged after sync!`, 'ok');
@@ -6090,7 +6105,13 @@ async function confirmDriverPayout() {
     };
     DB.driverSettlements.push(ds);
   }
+  // The review window holds the tickets as they were when it opened. If the 60-second auto-refresh
+  // replaced the ticket list in the meantime, those are stale copies — so stamp the live ones too,
+  // otherwise the loads would still show as unpaid (and could get paid twice).
+  const tkKey = x => String(x.ticket || '').replace(/\s/g, '');
+  const includedKeys = new Set(included.map(tkKey));
   included.forEach(t => { t.driver_settlement_id = ds.id; });
+  DB.tickets.forEach(t => { if (includedKeys.has(tkKey(t)) && t.driver === driverName) t.driver_settlement_id = ds.id; });
   save(); renderAll();
   const wasEditing = !!_editingDriverSettlementId;
   closePayoutModal();
@@ -7929,8 +7950,7 @@ async function makeForm1099(i, preview) {
     const g = id => ((document.getElementById(id) || {}).value || '').trim();
     v.payerTin = v.payerTin || g('f9-pein'); v.recipTin = v.recipTin || g(`f9-tin-${i}`);
   } else if (missing.length) { showGlobalAlert('⚠ Still needed: ' + missing.join(', '), 'err'); return; }
-  // Open the preview tab right now (inside the tap) so the phone doesn't block it as a pop-up.
-  const win = preview ? window.open('', '_blank') : null;
+  const win = null;
   const PL = await loadPdfLib();
   if (!PL) { if (win) win.close(); showGlobalAlert('⚠ Could not load the PDF tool — check your internet connection and try again.', 'err'); return; }
   let bytes;
@@ -7959,12 +7979,7 @@ async function makeForm1099(i, preview) {
     [2, 1, 0].forEach(p => pdf.removePage(p));
     const out = await pdf.save();
     const blob = new Blob([out], { type: 'application/pdf' });
-    if (preview) {
-      const url = URL.createObjectURL(blob);
-      if (win) { win.location.href = url; showGlobalAlert(`👁 Preview of ${d.name}'s 1099-NEC — not saved or final.`, 'ok'); }
-      else { const a2 = document.createElement('a'); a2.href = url; a2.download = `PREVIEW_1099-NEC_${v.year}_${d.name.replace(/[^a-z0-9]+/gi, '_')}.pdf`; document.body.appendChild(a2); a2.click(); a2.remove(); showGlobalAlert('Pop-up was blocked, so the preview was downloaded instead.', 'ok'); }
-      return;
-    }
+    if (preview) { await f9ShowPreview(out, blob, d.name, v.year); return; }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `1099-NEC_${v.year}_${d.name.replace(/[^a-z0-9]+/gi, '_')}.pdf`;
@@ -7974,6 +7989,50 @@ async function makeForm1099(i, preview) {
     showGlobalAlert(`✅ 1099-NEC for ${d.name} — ${cdMoney(v.amount)}`, 'ok');
   } catch (e) { if (win) win.close(); showGlobalAlert('⚠ Could not build the PDF: ' + (e && e.message ? e.message : e), 'err'); }
 }
+// Preview is drawn right inside the app (no new tab, so nothing for a browser to block).
+function loadPdfJs() {
+  return new Promise(resolve => {
+    if (window.pdfjsLib) return resolve(window.pdfjsLib);
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+    s.onload = () => {
+      if (window.pdfjsLib) window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      resolve(window.pdfjsLib || null);
+    };
+    s.onerror = () => resolve(null);
+    document.head.appendChild(s);
+  });
+}
+async function f9ShowPreview(bytes, blob, name, year) {
+  const box = document.getElementById('f9-prev-pages');
+  box.innerHTML = '<div style="padding:30px;text-align:center;color:var(--text2);">Building preview…</div>';
+  document.getElementById('f9-prev-title').textContent = `👁 Preview — ${name} — ${year}`;
+  document.getElementById('f9-prev-modal').classList.add('open');
+  try {
+    const lib = await loadPdfJs();
+    if (!lib) throw new Error('viewer not available');
+    const doc = await lib.getDocument({ data: bytes.slice(0) }).promise;
+    box.innerHTML = '';
+    // pages: 1 = Copy B (driver copy), 3 = Copy 2 — skip the instructions page
+    for (const pn of [1, 3]) {
+      if (pn > doc.numPages) continue;
+      const page = await doc.getPage(pn);
+      const base = page.getViewport({ scale: 1 });
+      const scale = Math.min(2.2, (Math.min(window.innerWidth - 60, 560) * (window.devicePixelRatio || 1)) / base.width);
+      const vp = page.getViewport({ scale });
+      const cv = document.createElement('canvas');
+      cv.width = vp.width; cv.height = Math.floor(vp.height * 0.5);   // the form only fills the top half of the page
+      cv.style.cssText = 'width:100%;height:auto;background:#fff;border-radius:4px;margin-bottom:10px;display:block;';
+      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      box.appendChild(cv);
+    }
+  } catch (e) {
+    box.innerHTML = '<div style="padding:20px;color:var(--amber);font-size:13px;line-height:1.6;">Couldn\'t draw the preview here (it needs an internet connection the first time).<br>Tap <b>Download preview</b> below to open it in your PDF viewer instead.</div>';
+  }
+  const dl = document.getElementById('f9-prev-dl');
+  dl.onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `PREVIEW_1099-NEC_${year}_${name.replace(/[^a-z0-9]+/gi, '_')}.pdf`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); };
+}
+function closeF9Preview() { document.getElementById('f9-prev-modal').classList.remove('open'); document.getElementById('f9-prev-pages').innerHTML = ''; }
 function f9ExportSummary() {
   const year = f9Year();
   const rows = [['Driver','Legal name','Street','Apt','City','State','ZIP','Box 1a amount','Paid settlements']];
@@ -9431,6 +9490,8 @@ load();
 syncLoad();
 // Auto-pull every 60 seconds to catch updates from other devices
 setInterval(() => {
+  // Don't swap the ticket list out from under an open payout / salary review window.
+  if (document.querySelector('#payout-modal.open, #salary-modal.open')) return;
   syncLoad();
 }, 60000);
 // Init Google after page loads
@@ -9993,6 +10054,18 @@ if ('serviceWorker' in navigator) {
   <div id="f9-box">
     <div class="invoice-modal-title">📑 1099-NEC Forms</div>
     <div id="f9-content"></div>
+  </div>
+</div>
+
+<div id="f9-prev-modal">
+  <div id="f9-prev-box">
+    <div class="invoice-modal-title" id="f9-prev-title">👁 Preview</div>
+    <div style="font-size:11px;color:var(--text3);margin-bottom:8px;">Preview only — not saved and not final. Top: Copy B (driver's copy). Bottom: Copy 2.</div>
+    <div id="f9-prev-pages"></div>
+    <div style="display:flex;gap:8px;margin-top:6px;">
+      <button class="btn" style="flex:1 1 0;justify-content:center;background:var(--surface2);border:1px solid var(--border2);" id="f9-prev-dl">⬇ Download preview</button>
+      <button class="btn btn-green" style="flex:1 1 0;justify-content:center;" onclick="closeF9Preview()">✕ Close</button>
+    </div>
   </div>
 </div>
 
