@@ -183,13 +183,14 @@ textarea:focus,input:focus{outline:none;border-color:var(--accent);}
 .driver-field input{width:100%;box-sizing:border-box;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:9px 10px;font-size:14px;font-family:'Barlow',sans-serif;}
 .driver-field-check{display:flex;align-items:center;gap:8px;margin-bottom:12px;}
 #driver-modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:6px;}
-#f9-prev-modal,#f9-modal,#cdoc-modal,#invoice-settings-modal,#invoice-preview-modal,#fsc-rate-modal,#fsc-import-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;align-items:center;justify-content:center;padding:16px;}
-#f9-prev-modal.open,#f9-modal.open,#cdoc-modal.open,#invoice-settings-modal.open,#invoice-preview-modal.open,#fsc-rate-modal.open,#fsc-import-modal.open{display:flex;}
+#audit-modal,#f9-prev-modal,#f9-modal,#cdoc-modal,#invoice-settings-modal,#invoice-preview-modal,#fsc-rate-modal,#fsc-import-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;align-items:center;justify-content:center;padding:16px;}
+#audit-modal.open,#f9-prev-modal.open,#f9-modal.open,#cdoc-modal.open,#invoice-settings-modal.open,#invoice-preview-modal.open,#fsc-rate-modal.open,#fsc-import-modal.open{display:flex;}
 #invoice-settings-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:420px;max-height:85vh;overflow-y:auto;}
 #fsc-rate-modal-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:420px;max-height:85vh;overflow-y:auto;}
 #fsc-import-modal-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:520px;max-height:85vh;overflow-y:auto;}
 .fsc-import-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid var(--border);font-size:13px;}
 .fsc-import-row:last-child{border-bottom:none;}
+#audit-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:560px;max-height:90vh;overflow-y:auto;}
 #f9-prev-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px;width:100%;max-width:600px;max-height:92vh;overflow-y:auto;}
 #f9-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:560px;max-height:90vh;overflow-y:auto;}
 #cdoc-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:560px;max-height:90vh;overflow-y:auto;}
@@ -4522,7 +4523,7 @@ function renderDriverPay() {
   renderOwnerDraws();
   renderTerminatedDrivers();
 
-  const addBtnRow = `<div style="display:flex;justify-content:flex-end;margin-bottom:12px;"><button class="btn btn-sm" style="background:var(--surface2);border:1px solid var(--border2);" onclick="openDriverForm()">➕ Add Driver</button></div>`;
+  const addBtnRow = `<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-bottom:12px;"><button class="btn btn-sm" style="background:var(--surface2);border:1px solid var(--border2);" onclick="openPayoutCheck()">🔍 Check Payouts</button><button class="btn btn-sm" style="background:var(--surface2);border:1px solid var(--border2);" onclick="openDriverForm()">➕ Add Driver</button></div>`;
 
   if (!drivers.length) {
     unpaidEl.innerHTML = addBtnRow + '<div class="card"><div class="empty"><span class="empty-icon">🚚</span>No active drivers yet — tap "Add Driver" above, or add one to the Drivers tab in the Sheet directly.</div></div>';
@@ -6033,6 +6034,71 @@ function previewDriverSettlementDoc() {
     created_at: new Date().toISOString()
   };
   renderDriverSettlementDoc(draftDs, true);
+}
+
+// ─── PAYOUT CHECK ──────────────────────────────────────────────────────────
+// Audits every driver: what's still unpaid, and whether each payout's loads are really marked paid.
+function auditPayouts() {
+  const key = x => String(x.ticket || '').replace(/\s/g, '');
+  const live = {};
+  (DB.tickets || []).forEach(t => { const k = key(t); if (k) (live[k] = live[k] || []).push(t); });
+  const idsOf = ds => { let a = ds.ticket_ids; if (typeof a === 'string') { try { a = JSON.parse(a); } catch(e) { a = []; } } return Array.isArray(a) ? a : []; };
+  const sets = DB.driverSettlements || [];
+  const seenOn = {};   // ticket key -> [settlement labels]
+  sets.forEach(ds => idsOf(ds).forEach(tn => { const k = String(tn).replace(/\s/g, ''); (seenOn[k] = seenOn[k] || []).push(ds); }));
+  const names = [...new Set([...(DB.drivers || []).filter(d => d.active).map(d => d.name), ...sets.map(s => s.driver)])].filter(Boolean).sort();
+  return names.map(name => {
+    const d = (DB.drivers || []).find(x => x.name === name);
+    const salary = d && isSalaryDriver(d);
+    const mine = sets.filter(s => s.driver === name);
+    const unpaid = (DB.tickets || []).filter(t => (t.business || 'axelar') === 'ea' && t.driver === name && !t.driver_settlement_id && !t.error);
+    const owed = salary ? 0 : unpaid.reduce((a, t) => a + parseFloat(t.tons || 0) * driverPayRate(t, d), 0);
+    const issues = [], fixes = [];
+    mine.forEach(ds => {
+      const label = ds.settlement_number || ds.id;
+      let unlinked = 0, missing = 0, other = 0;
+      idsOf(ds).forEach(tn => {
+        const ts = (live[String(tn).replace(/\s/g, '')] || []).filter(t => t.driver === name);
+        if (!ts.length) { missing++; return; }
+        ts.forEach(t => { if (!t.driver_settlement_id) { unlinked++; fixes.push({ t, ds }); } else if (t.driver_settlement_id !== ds.id) other++; });
+      });
+      if (unlinked) issues.push(`${label}: ${unlinked} load(s) on this payout still show as unpaid`);
+      if (missing) issues.push(`${label}: ${missing} load(s) on this payout can't be found in your tickets`);
+      if (other) issues.push(`${label}: ${other} load(s) are marked as belonging to a different payout`);
+    });
+    const dupTickets = new Set();
+    mine.forEach(ds => idsOf(ds).forEach(tn => { const k = String(tn).replace(/\s/g, ''); if ((seenOn[k] || []).filter(x => x.driver === name).length > 1) dupTickets.add(k); }));
+    if (dupTickets.size) {
+      const labels = [...new Set([...dupTickets].flatMap(k => seenOn[k].filter(x => x.driver === name).map(x => x.settlement_number || x.id)))];
+      issues.push(`${dupTickets.size} load(s) appear on more than one payout (${labels.join(', ')}) — possible double payment`);
+    }
+    return { name, salary, unpaidCount: unpaid.length, owed, payouts: mine.length, issues, fixes };
+  });
+}
+let _auditFixes = [];
+function openPayoutCheck() {
+  const rows = auditPayouts();
+  _auditFixes = rows.flatMap(r => r.fixes);
+  const bad = rows.filter(r => r.issues.length).length;
+  const fmt = n => '$' + (parseFloat(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  document.getElementById('audit-content').innerHTML =
+    `<div style="font-size:13px;margin-bottom:12px;padding:10px;border-radius:8px;background:${bad ? 'rgba(245,166,35,.12)' : 'rgba(34,197,94,.12)'};border:1px solid ${bad ? 'rgba(245,166,35,.4)' : 'rgba(34,197,94,.4)'};">${bad ? `⚠ <b>${bad}</b> driver${bad===1?'':'s'} ${bad===1?'needs':'need'} a look.` : '✅ <b>Every driver checks out.</b>'} Checked ${rows.length} driver${rows.length===1?'':'s'} against their payouts.</div>` +
+    rows.map(r => `<div style="border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:8px;background:var(--bg);">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;"><b>${cdEsc(r.name)}</b><span style="font-size:12px;color:${r.issues.length ? 'var(--amber)' : 'var(--green)'};">${r.issues.length ? '⚠ check' : '✓ OK'}</span></div>
+      <div style="font-size:12px;color:var(--text2);margin-top:4px;">${r.payouts} payout${r.payouts===1?'':'s'} on file · ${r.salary ? 'salary driver' : `${r.unpaidCount} unpaid load${r.unpaidCount===1?'':'s'} = ${fmt(r.owed)}`}</div>
+      ${r.issues.map(i => `<div style="font-size:12px;color:var(--amber);margin-top:4px;">• ${cdEsc(i)}</div>`).join('')}</div>`).join('') +
+    (_auditFixes.length ? `<button class="btn btn-green btn-full" style="margin-top:6px;" onclick="fixPayoutLinks()">🔧 Mark ${_auditFixes.length} load${_auditFixes.length===1?'':'s'} as paid on their payouts</button>` : '') +
+    `<div style="font-size:11px;color:var(--text3);margin:10px 0;line-height:1.6;">"Unpaid" = loads not on any payout yet. Double-payment warnings can't be fixed automatically — open Payout History, check the loads, and delete the extra payout if it's a mistake (its loads go back to unpaid).</div>
+     <button class="btn btn-full" onclick="document.getElementById('audit-modal').classList.remove('open')">Close</button>`;
+  document.getElementById('audit-modal').classList.add('open');
+}
+async function fixPayoutLinks() {
+  const dsDone = new Set();
+  _auditFixes.forEach(({ t, ds }) => { t.driver_settlement_id = ds.id; dsDone.add(ds); });
+  save(); renderAll();
+  for (const ds of dsDone) { try { await gasPost({ action: 'saveDriverSettlement', driverSettlement: { ...ds, fsc_details: typeof ds.fsc_details === 'string' ? ds.fsc_details : JSON.stringify(ds.fsc_details || {}) } }); } catch(e) {} }
+  showGlobalAlert(`✅ Marked ${_auditFixes.length} load(s) as paid on their payouts.`, 'ok');
+  openPayoutCheck();
 }
 
 async function confirmDriverPayout() {
@@ -10054,6 +10120,13 @@ if ('serviceWorker' in navigator) {
   <div id="f9-box">
     <div class="invoice-modal-title">📑 1099-NEC Forms</div>
     <div id="f9-content"></div>
+  </div>
+</div>
+
+<div id="audit-modal">
+  <div id="audit-box">
+    <div class="invoice-modal-title">🔍 Payout Check — All Drivers</div>
+    <div id="audit-content"></div>
   </div>
 </div>
 
