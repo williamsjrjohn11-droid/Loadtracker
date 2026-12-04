@@ -5101,7 +5101,21 @@ async function confirmRehireDriver() {
   closeDriverModal();
   save(); renderAll(); populateSel();
   await gasPost({action: 'saveDriver', driver});
-  showGlobalAlert(`🔁 ${name} rehired ${cleanDate(date)} — they're back on the active Driver Pay list.`, 'ok');
+  // Double-check the Google Sheet really took the change — the app reloads drivers from the Sheet
+  // every minute, so a save that didn't land would silently flip them back to Terminated.
+  let confirmed = null;
+  try {
+    await new Promise(r => setTimeout(r, 1500));
+    const resp = await fetch(SYNC_URL + '?action=getData&t=' + Date.now());
+    const data = await resp.json();
+    const sd = (data.drivers || []).find(x => x.name === name);
+    confirmed = !!(sd && sd.status === 'ACTIVE');
+  } catch(e) {}
+  if (confirmed === false) {
+    showGlobalAlert(`⚠ ${name} was NOT saved as Active in the Google Sheet, so they will flip back to Terminated. Check that the Apps Script was updated to Code_v38 and deployed as a New version, then try again.`, 'err');
+    return;
+  }
+  showGlobalAlert(`🔁 ${name} rehired ${cleanDate(date)} — ${confirmed ? 'confirmed saved in the Sheet. ' : ''}they're back on the active Driver Pay list.`, 'ok');
   openDriverForm(name);   // so pay method / truck can be updated if anything changed
 }
 
