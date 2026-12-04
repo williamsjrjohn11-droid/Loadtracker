@@ -169,6 +169,10 @@ textarea:focus,input:focus{outline:none;border-color:var(--accent);}
 #ticket-carrier-modal.open{display:flex;}
 #ticket-carrier-modal-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:400px;}
 #ticket-carrier-modal-title{font-family:'Barlow Condensed',sans-serif;font-size:18px;font-weight:700;margin-bottom:6px;}
+#rehire-driver-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;align-items:center;justify-content:center;padding:16px;}
+#rehire-driver-modal.open{display:flex;}
+#rehire-driver-modal-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:400px;}
+#rehire-driver-modal-title{font-family:'Barlow Condensed',sans-serif;font-size:18px;font-weight:700;margin-bottom:6px;}
 #terminate-driver-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;align-items:center;justify-content:center;padding:16px;}
 #terminate-driver-modal.open{display:flex;}
 #terminate-driver-modal-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px;width:100%;max-width:400px;}
@@ -4549,8 +4553,8 @@ function renderDriverPay() {
       // the button is always available and simply loads still tag to them for records.
       const btnEnabled = salaryMode ? true : !!unpaid.length;
       const metaLine = salaryMode
-        ? `${rateLabel}${unpaid.length ? ` &nbsp;·&nbsp; ${unpaid.length} load(s) hauled this period (for records only)` : ''}${d.truck_number?` &nbsp;·&nbsp; 🚛 ${d.truck_number}`:''}${d.hire_date?` &nbsp;·&nbsp; 📅 Hired ${cleanDate(d.hire_date)}`:''}`
-        : `${rateLabel} &nbsp;·&nbsp; ${unpaid.length} unpaid load(s)${matchBits.length?` (${matchBits.join(', ')})`:''} &nbsp;·&nbsp; ${tons.toFixed(2)} tons${d.truck_number?` &nbsp;·&nbsp; 🚛 ${d.truck_number}`:''}${d.hire_date?` &nbsp;·&nbsp; 📅 Hired ${cleanDate(d.hire_date)}`:''}`;
+        ? `${rateLabel}${unpaid.length ? ` &nbsp;·&nbsp; ${unpaid.length} load(s) hauled this period (for records only)` : ''}${d.truck_number?` &nbsp;·&nbsp; 🚛 ${d.truck_number}`:''}${d.hire_date?` &nbsp;·&nbsp; 📅 Hired ${cleanDate(d.hire_date)}`:''}${d.rehire_date?` &nbsp;·&nbsp; <span style="color:var(--green);">🔁 Rehired ${cleanDate(d.rehire_date)}</span>`:''}`
+        : `${rateLabel} &nbsp;·&nbsp; ${unpaid.length} unpaid load(s)${matchBits.length?` (${matchBits.join(', ')})`:''} &nbsp;·&nbsp; ${tons.toFixed(2)} tons${d.truck_number?` &nbsp;·&nbsp; 🚛 ${d.truck_number}`:''}${d.hire_date?` &nbsp;·&nbsp; 📅 Hired ${cleanDate(d.hire_date)}`:''}${d.rehire_date?` &nbsp;·&nbsp; <span style="color:var(--green);">🔁 Rehired ${cleanDate(d.rehire_date)}</span>`:''}`;
       const safeId = 'dt_' + d.name.replace(/[^a-zA-Z0-9]/g, '_');
       const ticketRowsHtml = unpaid.length ? `<div class="table-wrap"><table>
           <thead><tr><th>Ticket #</th><th>Date</th><th>Route</th><th>Tons</th><th>Rate</th><th>Amount</th><th>Photo</th></tr></thead>
@@ -4584,7 +4588,7 @@ function renderDriverPay() {
     unpaidEl.innerHTML += `<div style="font-size:11px;color:var(--text3);margin:10px 2px 6px;">Inactive drivers (hidden from dropdowns)</div>` +
       inactive.map(d => `<div class="card" style="padding:10px 14px;opacity:0.6;display:flex;justify-content:space-between;align-items:center;">
         <span>${d.name}</span>
-        <button class="btn btn-sm" style="background:var(--surface2);border:1px solid var(--border2);" onclick="openDriverForm('${d.name.replace(/'/g,"\\'")}')">✏️ Edit / Reactivate</button>
+        <span style="display:flex;gap:6px;"><button class="btn btn-sm btn-green" onclick="openRehireDriverModal('${d.name.replace(/'/g,"\\'")}')">🔁 Rehire</button><button class="btn btn-sm" style="background:var(--surface2);border:1px solid var(--border2);" onclick="openDriverForm('${d.name.replace(/'/g,"\\'")}')">✏️ Edit</button></span>
       </div>`).join('');
   }
 
@@ -4845,6 +4849,11 @@ function openDriverForm(existingName) {
   // Terminated Drivers card, not here).
   const termBtn = document.getElementById('driver-terminate-btn');
   if (termBtn) termBtn.style.display = (d && d.status !== 'TERMINATED') ? 'inline-block' : 'none';
+  // Former employees (terminated or inactive) get a Rehire button; the history line shows hired / terminated / rehired dates.
+  const rehireBtn = document.getElementById('driver-rehire-btn');
+  if (rehireBtn) rehireBtn.style.display = (d && d.status !== 'ACTIVE') ? 'inline-block' : 'none';
+  const histEl = document.getElementById('driver-form-history');
+  if (histEl) { const t = d ? empHistoryLine(d) : ''; histEl.textContent = t ? '📋 ' + t : ''; histEl.style.display = t ? 'block' : 'none'; }
   document.getElementById('driver-modal').classList.add('open');
 }
 
@@ -4966,8 +4975,10 @@ async function saveDriverForm() {
     weekly_salary: payMode === 'salary' ? salary : 0,
     truck_number: truck, hire_date: hireDate, alt_truck_id: altTruckId, notes,
     photo_url: photoUrl,
-    termination_date: wasTerminated ? (existingDriverRec.termination_date||'') : '',
-    termination_reason: wasTerminated ? (existingDriverRec.termination_reason||'') : ''
+    // Keep any employment history (termination / rehire) — a routine edit must never erase it.
+    termination_date: existingDriverRec ? (existingDriverRec.termination_date||'') : '',
+    termination_reason: existingDriverRec ? (existingDriverRec.termination_reason||'') : '',
+    rehire_date: existingDriverRec ? (existingDriverRec.rehire_date||'') : ''
   };
 
   // Update local DB — if renaming, update the name everywhere it's referenced too
@@ -5035,7 +5046,7 @@ async function confirmTerminateDriver() {
 async function reinstateDriver(name) {
   const driver = (DB.drivers||[]).find(x => x.name === name);
   if (!driver) return;
-  if (!confirm(`Reinstate ${name}? They'll move back to the active Driver Pay list, and the termination record will be cleared.`)) return;
+  if (!confirm(`Undo the termination for ${name}? Use this only if it was a mistake — the termination record will be erased. (To bring back a former employee and keep their history, use Rehire instead.)`)) return;
   driver.status = 'ACTIVE';
   driver.active = true;
   driver.termination_date = '';
@@ -5043,6 +5054,55 @@ async function reinstateDriver(name) {
   save(); renderAll();
   await gasPost({action: 'saveDriver', driver});
   showGlobalAlert(`✅ ${name} reinstated.`, 'ok');
+}
+
+// ─── REHIRE ────────────────────────────────────────────────────────────────
+// Brings a former (terminated or inactive) driver back as ACTIVE and records the rehire date.
+// Unlike Reinstate, the earlier termination date/reason are KEPT as history, and a line is added
+// to the driver's notes — so the record shows hired → terminated → rehired.
+let _rehireDriverName = null;
+function empHistoryLine(d) {
+  const bits = [];
+  if (d.hire_date) bits.push('Hired ' + cleanDate(d.hire_date));
+  if (d.termination_date && d.status === 'TERMINATED') bits.push('Terminated ' + cleanDate(d.termination_date) + (d.termination_reason ? ' (' + d.termination_reason + ')' : ''));
+  else if (d.termination_date && d.rehire_date) bits.push('Previously terminated ' + cleanDate(d.termination_date) + (d.termination_reason ? ' (' + d.termination_reason + ')' : ''));
+  if (d.rehire_date && d.status !== 'TERMINATED') bits.push('Rehired ' + cleanDate(d.rehire_date));
+  return bits.join(' · ');
+}
+function openRehireDriverModal(name) {
+  const nameInput = document.getElementById('driver-form-name');
+  const n = name || (nameInput && (nameInput.dataset.origName || nameInput.value.trim()));
+  const d = (DB.drivers || []).find(x => x.name === n);
+  if (!d) return;
+  _rehireDriverName = n;
+  document.getElementById('rehire-driver-modal-sub').textContent = `Bring ${n} back as an active driver.` + (empHistoryLine(d) ? ' On file: ' + empHistoryLine(d) + '.' : '');
+  document.getElementById('rehire-driver-date').value = localDateStr(new Date());
+  document.getElementById('rehire-driver-note').value = '';
+  document.getElementById('rehire-driver-modal').classList.add('open');
+}
+function closeRehireDriverModal() {
+  document.getElementById('rehire-driver-modal').classList.remove('open');
+  _rehireDriverName = null;
+}
+async function confirmRehireDriver() {
+  const name = _rehireDriverName;
+  const driver = (DB.drivers || []).find(x => x.name === name);
+  if (!driver) { closeRehireDriverModal(); return; }
+  const date = document.getElementById('rehire-driver-date').value;
+  const note = document.getElementById('rehire-driver-note').value.trim();
+  if (!date) { showGlobalAlert('⚠ Enter a rehire date.', 'err'); return; }
+  const was = driver.status === 'TERMINATED' ? `previously terminated ${cleanDate(driver.termination_date) || '—'}${driver.termination_reason ? ' — ' + driver.termination_reason : ''}` : 'previously inactive';
+  const line = `Rehired ${cleanDate(date)} (${was})${note ? ' — ' + note : ''}`;
+  driver.status = 'ACTIVE';
+  driver.active = true;
+  driver.rehire_date = date;
+  driver.notes = driver.notes ? driver.notes + '\n' + line : line;
+  closeRehireDriverModal();
+  closeDriverModal();
+  save(); renderAll(); populateSel();
+  await gasPost({action: 'saveDriver', driver});
+  showGlobalAlert(`🔁 ${name} rehired ${cleanDate(date)} — they're back on the active Driver Pay list.`, 'ok');
+  openDriverForm(name);   // so pay method / truck can be updated if anything changed
 }
 
 let _terminatedDriversOpen = false;
@@ -5067,10 +5127,11 @@ function renderTerminatedDrivers() {
     <div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;flex-wrap:wrap;">
       <div style="flex:1;min-width:140px;">
         <div style="font-weight:600;">${d.name}</div>
-        <div style="color:var(--text3);font-size:11px;">Terminated ${cleanDate(d.termination_date)||'—'}${d.termination_reason ? ' — ' + d.termination_reason.replace(/</g,'&lt;') : ''}</div>
+        <div style="color:var(--text3);font-size:11px;">Terminated ${cleanDate(d.termination_date)||'—'}${d.termination_reason ? ' — ' + d.termination_reason.replace(/</g,'&lt;') : ''}${d.hire_date ? ' · Hired ' + cleanDate(d.hire_date) : ''}${d.rehire_date ? ' · Last rehired ' + cleanDate(d.rehire_date) : ''}</div>
       </div>
       <button class="btn btn-sm" style="background:var(--surface2);border:1px solid var(--border2);" onclick="openDriverForm('${d.name.replace(/'/g,"\\'")}')" title="Edit basic info">✏️</button>
-      <button class="btn btn-sm btn-green" onclick="reinstateDriver('${d.name.replace(/'/g,"\\'")}')">↩ Reinstate</button>
+      <button class="btn btn-sm btn-green" onclick="openRehireDriverModal('${d.name.replace(/'/g,"\\'")}')">🔁 Rehire</button>
+      <button class="btn btn-sm" style="background:var(--surface2);border:1px solid var(--border2);" onclick="reinstateDriver('${d.name.replace(/'/g,"\\'")}')" title="Use only if this was terminated by mistake — erases the termination record">↩ Undo</button>
     </div>`).join('');
   el.innerHTML = `<div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;" onclick="toggleTerminatedDrivers()">
@@ -9887,6 +9948,7 @@ if ('serviceWorker' in navigator) {
 <div id="driver-modal">
   <div id="driver-modal-box">
     <div id="driver-modal-title">🚚 Add Driver</div>
+    <div id="driver-form-history" style="display:none;font-size:12px;color:var(--green);background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.3);border-radius:8px;padding:8px 10px;margin:-6px 0 12px;line-height:1.5;"></div>
     <div class="driver-field">
       <label>Driver Name</label>
       <input type="text" id="driver-form-name" placeholder="e.g. Chavez">
@@ -9954,6 +10016,7 @@ if ('serviceWorker' in navigator) {
     <div id="driver-modal-actions">
       <button class="btn btn-red" id="driver-delete-btn" style="display:none;margin-right:auto;" onclick="deleteDriverForm()">🗑 Delete</button>
       <button class="btn" id="driver-terminate-btn" style="display:none;background:#7a1f1f;color:#fff;border:1px solid #7a1f1f;" onclick="openTerminateDriverModal()">🚫 Terminate</button>
+      <button class="btn btn-green" id="driver-rehire-btn" style="display:none;" onclick="openRehireDriverModal()">🔁 Rehire</button>
       <button class="btn" onclick="closeDriverModal()">Cancel</button>
       <button class="btn btn-green" onclick="saveDriverForm()">✅ Save Driver</button>
     </div>
@@ -10046,6 +10109,26 @@ if ('serviceWorker' in navigator) {
     <div id="driver-modal-actions">
       <button class="btn" onclick="closeTicketCarrierModal()">Cancel</button>
       <button class="btn btn-green" onclick="saveTicketCarrierModal()">✅ Save</button>
+    </div>
+  </div>
+</div>
+
+<div id="rehire-driver-modal">
+  <div id="rehire-driver-modal-box">
+    <div id="rehire-driver-modal-title">🔁 Rehire Driver</div>
+    <div id="rehire-driver-modal-sub" style="font-size:12px;color:var(--text2);margin-bottom:14px;line-height:1.5;"></div>
+    <div class="driver-field">
+      <label>Rehire Date</label>
+      <input type="date" id="rehire-driver-date">
+    </div>
+    <div class="driver-field">
+      <label>Note (optional)</label>
+      <input type="text" id="rehire-driver-note" placeholder="e.g. Back as owner operator, new truck">
+    </div>
+    <div style="font-size:11px;color:var(--text3);margin-bottom:10px;line-height:1.5;">They move back to the active Driver Pay list. Their earlier termination date and reason are kept as history, and a "Rehired" line is added to their notes. Past pay history is untouched. After you confirm, their profile opens so you can update pay method or truck if anything changed.</div>
+    <div id="driver-modal-actions">
+      <button class="btn" onclick="closeRehireDriverModal()">Cancel</button>
+      <button class="btn btn-green" onclick="confirmRehireDriver()">🔁 Confirm Rehire</button>
     </div>
   </div>
 </div>
